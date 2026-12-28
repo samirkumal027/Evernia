@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules for EVERNIA WORLD
+// Deploy or paste into Firebase Console -> Storage -> Rules (project: gen-lang-client-0072671236)
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Authenticated user uploads for Community posts & Market listings
+    match /uploads/{userId}/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null &&
+        request.auth.uid == userId &&
+        (
+          (request.resource.contentType.matches('image/.*') && request.resource.size <= 15 * 1024 * 1024) ||
+          (request.resource.contentType.matches('video/.*') && request.resource.size <= 50 * 1024 * 1024)
+        );
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

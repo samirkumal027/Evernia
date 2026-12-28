@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile and workspace preferences for Evernia World.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Verified account email address." },
+        "photoUrl": { "type": "string", "description": "Optional profile image URL." },
+        "language": { "type": "string", "enum": ["en", "ne", "hi"], "description": "Preferred UI language code." },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"], "description": "Preferred theme mode." },
+        "accentKey": { "type": "string", "enum": ["aurora", "indigo", "emerald", "amber"], "description": "Custom accent color token." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "language", "themeMode", "accentKey", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Kumal Chat conversation metadata owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "departmentTag": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "saved": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "departmentTag", "lastMessage", "saved", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a Kumal Chat conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "text": { "type": "string" },
+        "hasImage": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "text", "hasImage", "createdAt"]
+    },
+    "WorkspaceNote": {
+      "title": "WorkspaceNote",
+      "description": "Personal note inside My Life Organizer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "category", "pinned", "createdAt", "updatedAt"]
+    },
+    "WorkspaceTask": {
+      "title": "WorkspaceTask",
+      "description": "Task, habit, goal, reminder, shopping item, or job application tracker entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "kind": { "type": "string", "enum": ["task", "habit", "goal", "reminder", "shopping", "job"] },
+        "dueDate": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "streakCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "category", "kind", "completed", "streakCount", "createdAt", "updatedAt"]
+    },
+    "ExpenseEntry": {
+      "title": "ExpenseEntry",
+      "description": "Income, expense, or savings record in Money & Planning.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "entryType": { "type": "string", "enum": ["expense", "income", "savings"] },
+        "category": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "amount", "entryType", "category", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "BookmarkItem": {
+      "title": "BookmarkItem",
+      "description": "User bookmark referencing a book, tool, or resource.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["book", "tool", "resource"] },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetId", "targetType", "title", "subtitle", "createdAt"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Saved reading position in a Knowledge Library book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "bookTitle": { "type": "string" },
+        "currentChapter": { "type": "integer" },
+        "progressPercent": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bookTitle", "currentChapter", "progressPercent", "updatedAt"]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "Admin-managed Knowledge Library digital book record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "coverKey": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "chapterContent": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "author", "category", "description", "coverKey", "chapterTitle", "chapterContent", "published", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global platform announcement published by the authorized administrator.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "active", "createdAt", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Public knowledge discussion post with moderation status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "topic": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "status": { "type": "string", "enum": ["approved", "hidden"] },
+        "reportCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "topic", "title", "body", "status", "reportCount", "createdAt", "updatedAt"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Moderation report submitted for a community post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetPostId": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetPostId", "reason", "status", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global feature availability flags managed by admin.",
+      "type": "object",
+      "properties": {
+        "kumalChatEnabled": { "type": "boolean" },
+        "communityEnabled": { "type": "boolean" },
+        "maintenanceBanner": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kumalChatEnabled", "communityEnabled", "maintenanceBanner", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Owner-isolated user profiles." },
+    "/users/{userId}/conversations/{convId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "User Kumal Chat conversations." },
+    "/users/{userId}/conversations/{convId}/messages/{msgId}": { "schema": { "$ref": "#/entities/ChatMessage" }, "description": "Messages within a Kumal Chat conversation." },
+    "/users/{userId}/notes/{noteId}": { "schema": { "$ref": "#/entities/WorkspaceNote" }, "description": "User notes in Life Organizer." },
+    "/users/{userId}/tasks/{taskId}": { "schema": { "$ref": "#/entities/WorkspaceTask" }, "description": "User tasks, habits, goals, reminders, shopping, and job applications." },
+    "/users/{userId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/ExpenseEntry" }, "description": "User financial planning records." },
+    "/users/{userId}/bookmarks/{bookmarkId}": { "schema": { "$ref": "#/entities/BookmarkItem" }, "description": "User saved bookmarks." },
+    "/users/{userId}/readingProgress/{bookId}": { "schema": { "$ref": "#/entities/ReadingProgress" }, "description": "User reading progress per book." },
+    "/books/{bookId}": { "schema": { "$ref": "#/entities/LibraryBook" }, "description": "Admin-managed Knowledge Library books." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Admin-managed platform announcements." },
+    "/communityPosts/{postId}": { "schema": { "$ref": "#/entities/CommunityPost" }, "description": "Moderated community discussions." },
+    "/communityReports/{reportId}": { "schema": { "$ref": "#/entities/CommunityReport" }, "description": "Admin-reviewed moderation reports." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Global application settings." }
+  }
+}

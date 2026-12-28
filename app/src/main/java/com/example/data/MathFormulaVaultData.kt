@@ -1,0 +1,236 @@
+package com.example.data
+
+data class StudyFormula(
+    val lesson: String,
+    val title: String,
+    val expression: String,
+    val note: String,
+)
+
+object MathFormulaVaultData {
+
+    val lessons: List<String> = listOf(
+        "Sets",
+        "Compound Interest",
+        "Money Exchange",
+        "Normal Solids",
+        "Combined Solids",
+        "Sequence & Series (AS)",
+        "Sequence & Series (GS)",
+        "Height & Distance",
+        "Circle Theorems",
+        "Vectors (Opt Math)",
+        "Matrices & Determinants (Opt Math)",
+        "Trigonometry Identities (Opt Math)",
+        "Coordinate Geometry (Opt Math)",
+        "Physics",
+        "Chemistry",
+        "CS",
+        "Language",
+    )
+
+    val all: List<StudyFormula> = listOf(
+        // ==================== SETS (14 formulas) ====================
+        StudyFormula("Sets", "Union (2 Sets)", "n(A ∪ B) = n(A) + n(B) − n(A ∩ B)", "Total elements in A or B or both"),
+        StudyFormula("Sets", "Disjoint Union (2 Sets)", "n(A ∪ B) = n(A) + n(B)", "When A ∩ B = ∅ (no common elements)"),
+        StudyFormula("Sets", "Intersection (2 Sets)", "n(A ∩ B) = n(A) + n(B) − n(A ∪ B)", "Common elements in both A and B"),
+        StudyFormula("Sets", "Only A", "n₀(A) = n(A − B) = n(A) − n(A ∩ B)", "Elements belonging strictly to A"),
+        StudyFormula("Sets", "Only B", "n₀(B) = n(B − A) = n(B) − n(A ∩ B)", "Elements belonging strictly to B"),
+        StudyFormula("Sets", "Union Using Only Parts", "n(A ∪ B) = n₀(A) + n₀(B) + n(A ∩ B)", "Sum of three non-overlapping Venn regions"),
+        StudyFormula("Sets", "Universal Set (2 Sets)", "n(U) = n(A ∪ B) + n(A ∪ B)′", "Total elements including outside region"),
+        StudyFormula("Sets", "Neither A Nor B", "n(A ∪ B)′ = n(U) − n(A ∪ B)", "Complement of union inside U"),
+        StudyFormula("Sets", "Symmetric Difference", "n(A Δ B) = n₀(A) + n₀(B)", "Elements in exactly one of A or B"),
+        StudyFormula("Sets", "At Most One Set", "n(A ∩ B)′ = n(U) − n(A ∩ B)", "Everything except elements in both"),
+        StudyFormula("Sets", "Union (3 Sets)", "n(A∪B∪C) = n(A)+n(B)+n(C) − n(A∩B) − n(B∩C) − n(C∩A) + n(A∩B∩C)", "Inclusion-exclusion for 3 overlapping sets"),
+        StudyFormula("Sets", "Only A (3 Sets)", "n₀(A) = n(A) − n(A∩B) − n(A∩C) + n(A∩B∩C)", "Elements solely inside A out of 3 sets"),
+        StudyFormula("Sets", "De Morgan's Laws", "(A ∪ B)′ = A′ ∩ B′   |   (A ∩ B)′ = A′ ∪ B′", "Core complement identities"),
+        StudyFormula("Sets", "Subsets & Proper Subsets", "Subsets = 2ⁿ   |   Proper subsets = 2ⁿ − 1", "For a finite set with n elements"),
+
+        // ==================== HEIGHT & DISTANCE (13 formulas) ====================
+        StudyFormula("Height & Distance", "Sine Ratio", "sin θ = P / H", "Perpendicular (Opposite) ÷ Hypotenuse"),
+        StudyFormula("Height & Distance", "Cosine Ratio", "cos θ = B / H", "Base (Adjacent) ÷ Hypotenuse"),
+        StudyFormula("Height & Distance", "Tangent Ratio", "tan θ = P / B", "Height ÷ Horizontal Distance"),
+        StudyFormula("Height & Distance", "Reciprocal Ratios", "cosec θ = H/P  |  sec θ = H/B  |  cot θ = B/P", "Inverse trig ratios used in word problems"),
+        StudyFormula("Height & Distance", "Standard Angles (sin θ)", "0°→0  |  30°→1/2  |  45°→1/√2  |  60°→√3/2  |  90°→1", "Must-memorize sine values"),
+        StudyFormula("Height & Distance", "Standard Angles (cos θ)", "0°→1  |  30°→√3/2  |  45°→1/√2  |  60°→1/2  |  90°→0", "Reverse order of sine values"),
+        StudyFormula("Height & Distance", "Standard Angles (tan θ)", "0°→0  |  30°→1/√3  |  45°→1  |  60°→√3  |  90°→∞", "Most used ratio for towers & shadows"),
+        StudyFormula("Height & Distance", "Height from Distance", "h = d × tan θ", "When observer angle of elevation is θ"),
+        StudyFormula("Height & Distance", "Total Height (with Eye Level)", "H = h₀ + d × tan θ", "h₀ = observer's eye height"),
+        StudyFormula("Height & Distance", "Two Angles (Same Side)", "d = h (cot α − cot β)", "Moving closer from α to β (β > α)"),
+        StudyFormula("Height & Distance", "Two Angles (Opposite Sides)", "d = h (cot α + cot β)", "Observers on opposite sides of tower"),
+        StudyFormula("Height & Distance", "Angle of Depression Rule", "Angle of Depression = Angle of Elevation", "Alternate interior angles (horizontal lines parallel)"),
+        StudyFormula("Height & Distance", "Broken Tree / Ladder", "Total Height = h + L", "h = standing part, L = broken slant / ladder length"),
+
+        // ==================== SEQUENCE & SERIES — AS (11 formulas) ====================
+        StudyFormula("Sequence & Series (AS)", "Common Difference (d)", "d = t₂ − t₁ = t₃ − t₂ = tₙ − tₙ₋₁", "Constant step between consecutive terms"),
+        StudyFormula("Sequence & Series (AS)", "General / nth Term (tₙ)", "tₙ = a + (n − 1)d", "a = first term, n = position, d = common diff"),
+        StudyFormula("Sequence & Series (AS)", "Last Term / Number of Terms", "n = ((l − a) / d) + 1", "Count total terms when last term l is known"),
+        StudyFormula("Sequence & Series (AS)", "Sum of n Terms (Formula 1)", "Sₙ = (n / 2)[2a + (n − 1)d]", "Use when a, d, and n are given"),
+        StudyFormula("Sequence & Series (AS)", "Sum of n Terms (Formula 2)", "Sₙ = (n / 2)(a + l)", "Use when first term a and last term l are given"),
+        StudyFormula("Sequence & Series (AS)", "nth Term from Sum", "tₙ = Sₙ − Sₙ₋₁", "Finds any term directly from the sum formula"),
+        StudyFormula("Sequence & Series (AS)", "Arithmetic Mean (AM)", "AM = (a + b) / 2", "Single mean inserted between a and b"),
+        StudyFormula("Sequence & Series (AS)", "k Arithmetic Means Between a & b", "d = (b − a) / (k + 1)   |   mᵢ = a + i·d", "Step size to insert k means (i = 1..k)"),
+        StudyFormula("Sequence & Series (AS)", "3 / 4 / 5 Terms Trick", "3: a−d, a, a+d  |  4: a−3d, a−d, a+d, a+3d", "Simplifies word problems with given sum"),
+        StudyFormula("Sequence & Series (AS)", "Sum of First n Natural Numbers", "1 + 2 + … + n = n(n + 1) / 2", "Special AS with a = 1, d = 1"),
+        StudyFormula("Sequence & Series (AS)", "Sum of First n Odd & Even", "Odd: n²   |   Even: n(n + 1)", "Quick shortcuts for exam questions"),
+
+        // ==================== SEQUENCE & SERIES — GS (10 formulas) ====================
+        StudyFormula("Sequence & Series (GS)", "Common Ratio (r)", "r = t₂ / t₁ = t₃ / t₂ = tₙ / tₙ₋₁", "Constant multiplier between consecutive terms"),
+        StudyFormula("Sequence & Series (GS)", "General / nth Term (tₙ)", "tₙ = a · rⁿ⁻¹", "a = first term, r = common ratio"),
+        StudyFormula("Sequence & Series (GS)", "Sum of n Terms (r > 1)", "Sₙ = a(rⁿ − 1) / (r − 1)", "Use when common ratio r > 1"),
+        StudyFormula("Sequence & Series (GS)", "Sum of n Terms (r < 1)", "Sₙ = a(1 − rⁿ) / (1 − r)", "Use when common ratio r < 1"),
+        StudyFormula("Sequence & Series (GS)", "Sum of n Terms (r = 1)", "Sₙ = n · a", "All terms are equal to a"),
+        StudyFormula("Sequence & Series (GS)", "Sum to Infinity (|r| < 1)", "S∞ = a / (1 − r)", "Converges only when −1 < r < 1"),
+        StudyFormula("Sequence & Series (GS)", "Geometric Mean (GM)", "GM = √(ab)", "Positive mean between positive numbers a & b"),
+        StudyFormula("Sequence & Series (GS)", "k Geometric Means Between a & b", "r = ᵏ⁺¹√(b / a)   |   mᵢ = a · rⁱ", "Inserts k geometric means cleanly"),
+        StudyFormula("Sequence & Series (GS)", "3 Terms in GP Trick", "a/r ,  a ,  ar", "Makes product of 3 terms equal to a³"),
+        StudyFormula("Sequence & Series (GS)", "AM vs GM Inequality", "AM ≥ GM   (Equality when a = b)", "Always true for positive real numbers"),
+
+        // ==================== COMPOUND INTEREST (14 formulas) ====================
+        StudyFormula("Compound Interest", "CA (Compounded Annually)", "CA = P (1 + R / 100)ᵀ", "P=Principal, R=rate%, T=years"),
+        StudyFormula("Compound Interest", "CI (Compounded Annually)", "CI = P [(1 + R / 100)ᵀ − 1]", "Or simply CI = CA − P"),
+        StudyFormula("Compound Interest", "CA (Half-Yearly / Semi-Annual)", "CA = P (1 + R / 200)²ᵀ", "Rate halves (R/2), time doubles (2T)"),
+        StudyFormula("Compound Interest", "CI (Half-Yearly)", "CI = P [(1 + R / 200)²ᵀ − 1]", "Interest added twice every year"),
+        StudyFormula("Compound Interest", "CA (Quarterly)", "CA = P (1 + R / 400)⁴ᵀ", "Rate ÷ 4, time × 4"),
+        StudyFormula("Compound Interest", "CA (Monthly)", "CA = P (1 + R / 1200)¹²ᵀ", "Rate ÷ 12, time × 12"),
+        StudyFormula("Compound Interest", "CA (Year + Fraction Months)", "CA = P (1 + R/100)ᵀ × (1 + MR/1200)", "For T full years and M extra months"),
+        StudyFormula("Compound Interest", "Different Yearly Rates", "CA = P (1 + R₁/100)(1 + R₂/100)(1 + R₃/100)", "When rate changes each consecutive year"),
+        StudyFormula("Compound Interest", "Simple Interest (Comparison)", "SI = (PTR) / 100   |   A = P + SI", "Used alongside CI comparison problems"),
+        StudyFormula("Compound Interest", "CI − SI (For 2 Years)", "CI − SI = P (R / 100)²", "Instant shortcut for 2-year difference"),
+        StudyFormula("Compound Interest", "CI − SI (For 3 Years)", "CI − SI = P (R / 100)² (3 + R/100)", "Direct formula for 3-year difference"),
+        StudyFormula("Compound Interest", "Finding Rate from CA & P", "R = (ᵀ√(CA / P) − 1) × 100", "Annual compound rate %"),
+        StudyFormula("Compound Interest", "Population Growth", "Pₜ = P₀ (1 + R / 100)ᵀ", "With in/out migration: +in −out at end"),
+        StudyFormula("Compound Interest", "Compound Depreciation", "Vₜ = V₀ (1 − R / 100)ᵀ", "Value drop of vehicle, machine, or asset"),
+
+        // ==================== MONEY EXCHANGE (10 formulas) ====================
+        StudyFormula("Money Exchange", "Selling Foreign → Local (Bank Buys)", "Local = Foreign × Buying Rate", "Use bank's BUYING rate when you sell foreign currency"),
+        StudyFormula("Money Exchange", "Buying Foreign with Local (Bank Sells)", "Foreign = Local ÷ Selling Rate", "Use bank's SELLING rate when you buy foreign currency"),
+        StudyFormula("Money Exchange", "Devaluation Effect", "New Rate = Old Rate × (1 + d / 100)", "When local currency devalues by d%"),
+        StudyFormula("Money Exchange", "Revaluation Effect", "New Rate = Old Rate × (1 − r / 100)", "When local currency revalues by r%"),
+        StudyFormula("Money Exchange", "Bank Commission", "Net = Gross − (Commission% × Gross)", "Always check if commission is before/after exchange"),
+        StudyFormula("Money Exchange", "Chain Rule Conversion", "A→C = (A→B rate) × (B→C rate)", "Multiply rates along unit chain"),
+        StudyFormula("Money Exchange", "Profit / Loss on Exchange", "Profit = S.P. − C.P.  |  P% = (Profit / C.P.) × 100", "Compare total buying cost vs selling return"),
+        StudyFormula("Money Exchange", "Discount Formula", "S.P. = M.P. × (1 − D / 100)", "Marked Price minus discount %"),
+        StudyFormula("Money Exchange", "Price With VAT", "Final Price = S.P. × (1 + VAT / 100)", "Apply VAT after deducting discount"),
+        StudyFormula("Money Exchange", "Selling Rate Spread", "Bank Profit = Selling Rate − Buying Rate", "Per 1 unit of foreign currency exchanged"),
+
+        // ==================== NORMAL SOLIDS (16 formulas) ====================
+        StudyFormula("Normal Solids", "Cube — Surface Areas", "LSA = 4a²   |   TSA = 6a²", "a = side length of cube"),
+        StudyFormula("Normal Solids", "Cube — Volume & Diagonal", "V = a³   |   Diagonal = a√3", "Space diagonal across opposite corners"),
+        StudyFormula("Normal Solids", "Cuboid — Surface Areas", "LSA = 2h(l + b)   |   TSA = 2(lb + bh + lh)", "l=length, b=breadth, h=height"),
+        StudyFormula("Normal Solids", "Cuboid — Volume & Diagonal", "V = l × b × h   |   Diagonal = √(l² + b² + h²)", "Volume of rectangular room/box"),
+        StudyFormula("Normal Solids", "Cylinder — CSA & TSA", "CSA = 2πrh   |   TSA = 2πr(r + h)", "r=radius, h=height, π ≈ 22/7"),
+        StudyFormula("Normal Solids", "Cylinder — Volume", "V = πr²h", "Base circle area × height"),
+        StudyFormula("Normal Solids", "Cone — Slant Height", "l = √(r² + h²)", "Right triangle inside cone"),
+        StudyFormula("Normal Solids", "Cone — CSA, TSA & Volume", "CSA = πrl  |  TSA = πr(r + l)  |  V = (1/3)πr²h", "Cone volume is 1/3 of matching cylinder"),
+        StudyFormula("Normal Solids", "Sphere — Surface Area & Volume", "TSA = 4πr²   |   V = (4/3)πr³", "Same formula for CSA & TSA"),
+        StudyFormula("Normal Solids", "Hemisphere — Areas & Volume", "CSA = 2πr²  |  TSA = 3πr²  |  V = (2/3)πr³", "TSA adds the flat circular base πr²"),
+        StudyFormula("Normal Solids", "Triangular Prism — Areas", "LSA = Pᵦ × h   |   TSA = LSA + 2Aᵦ", "Pᵦ = perimeter of base, Aᵦ = base area"),
+        StudyFormula("Normal Solids", "Triangular Prism — Volume", "V = Aᵦ × h", "Any uniform cross-section prism"),
+        StudyFormula("Normal Solids", "Square Pyramid — Slant Height", "l = √(h² + (a/2)²)", "l = slant height of triangular face"),
+        StudyFormula("Normal Solids", "Square Pyramid — Areas", "LSA = 2al   |   TSA = a² + 2al", "a = base side, 4 triangular faces"),
+        StudyFormula("Normal Solids", "Square Pyramid — Volume", "V = (1/3) a²h", "1/3 of base area × vertical height"),
+        StudyFormula("Normal Solids", "Great Circle & Base Area", "C = 2πr   |   A = πr²   |   d = 2r", "Core circle measures used inside solids"),
+
+        // ==================== COMBINED SOLIDS (12 formulas) ====================
+        StudyFormula("Combined Solids", "Cylinder + Hemisphere (1 End)", "TSA = πr² + 2πrh + 2πr² = 2πrh + 3πr²", "Flat base + cylinder wall + dome"),
+        StudyFormula("Combined Solids", "Cylinder + Hemisphere (Volume)", "V = πr²h + (2/3)πr³", "Add both component volumes"),
+        StudyFormula("Combined Solids", "Capsule (Cylinder + 2 Hemispheres)", "TSA = 2πrh + 4πr²   |   V = πr²h + (4/3)πr³", "Total length = h + 2r"),
+        StudyFormula("Combined Solids", "Cone + Hemisphere (Ice-Cream)", "TSA = πrl + 2πr²   |   V = (1/3)πr²h + (2/3)πr³", "No flat circle exposed on outside"),
+        StudyFormula("Combined Solids", "Cylinder + Cone (Rocket/Tent)", "TSA = πr² + 2πrh + πrl", "Flat base + wall + conical roof"),
+        StudyFormula("Combined Solids", "Cylinder + Cone (Volume)", "V = πr²h₁ + (1/3)πr²h₂", "h₁ = cylinder height, h₂ = cone height"),
+        StudyFormula("Combined Solids", "Hollow Cylinder (Pipe)", "V = π(R² − r²)h   |   CSA = 2π(R + r)h", "R = outer radius, r = inner radius"),
+        StudyFormula("Combined Solids", "Hollow Cylinder (TSA)", "TSA = 2π(R + r)(h + R − r)", "Includes both top & bottom ring faces"),
+        StudyFormula("Combined Solids", "Frustum (Bucket / Truncated Cone)", "V = (1/3)πh(R² + r² + Rr)", "R = larger radius, r = smaller radius"),
+        StudyFormula("Combined Solids", "Frustum — Slant Height & CSA", "l = √(h² + (R − r)²)   |   CSA = πl(R + r)", "TSA = CSA + πR² + πr²"),
+        StudyFormula("Combined Solids", "Cube + Hemisphere on Top", "TSA = 6a² − πr² + 2πr² = 6a² + πr²", "Base disk covered, dome area added"),
+        StudyFormula("Combined Solids", "Prism + Pyramid (Same Base)", "TSA = LSA₁ + LSA₂ + Aᵦ", "V = Aᵦ × (h₁ + h₂/3)"),
+
+        // ==================== CIRCLE THEOREMS (18 theorems) ====================
+        StudyFormula("Circle Theorems", "Central & Inscribed Angle", "∠AOB = 2∠ACB", "Central angle is double inscribed angle on same arc"),
+        StudyFormula("Circle Theorems", "Angles in Same Segment", "∠ACB = ∠ADB", "Inscribed angles standing on same arc/chord are equal"),
+        StudyFormula("Circle Theorems", "Angle in a Semicircle", "∠ACB = 90°", "Inscribed angle on a diameter is always a right angle"),
+        StudyFormula("Circle Theorems", "Opposite Angles (Cyclic Quad)", "∠A + ∠C = 180°   |   ∠B + ∠D = 180°", "Opposite angles of cyclic quadrilateral are supplementary"),
+        StudyFormula("Circle Theorems", "Exterior Angle (Cyclic Quad)", "Exterior ∠ = Interior Opposite ∠", "Producing any side gives exterior angle = opposite angle"),
+        StudyFormula("Circle Theorems", "Equal Chords & Arcs", "AB = CD  ⟺  arc(AB) = arc(CD)", "Equal chords subtend equal arcs & vice versa"),
+        StudyFormula("Circle Theorems", "Equal Chords & Central Angles", "AB = CD  ⟺  ∠AOB = ∠COD", "Equal chords make equal angles at the center"),
+        StudyFormula("Circle Theorems", "Perpendicular from Center", "OM ⊥ AB  ⟺  AM = MB", "Perpendicular from center bisects the chord"),
+        StudyFormula("Circle Theorems", "Equal Chords Equidistant", "AB = CD  ⟺  OM = ON", "Equal chords lie at equal distance from center"),
+        StudyFormula("Circle Theorems", "Parallel Chords Intercept Arcs", "AB ∥ CD  ⟹  arc(AC) = arc(BD)", "Parallel chords cut equal arcs between them"),
+        StudyFormula("Circle Theorems", "Tangent ⊥ Radius", "OT ⊥ Tangent at T  (∠OTP = 90°)", "Shortest line from center to tangent is the radius"),
+        StudyFormula("Circle Theorems", "Equal Tangents from External Point", "PA = PB", "Two tangents drawn from an external point P are equal"),
+        StudyFormula("Circle Theorems", "Center-External Bisector", "∠OPA = ∠OPB   |   ∠AOP = ∠BOP", "Line OP bisects both tangent angle and central angle"),
+        StudyFormula("Circle Theorems", "Alternate Segment Theorem", "∠TAB = ∠ACB", "Angle between tangent & chord equals opposite segment angle"),
+        StudyFormula("Circle Theorems", "Intersecting Chords (Inside)", "AP × PB = CP × PD", "Two chords intersecting inside circle at P"),
+        StudyFormula("Circle Theorems", "Intersecting Secants (Outside)", "PA × PB = PC × PD", "Two secants meeting outside circle at P"),
+        StudyFormula("Circle Theorems", "Tangent-Secant Theorem", "PT² = PA × PB", "PT = tangent segment, PAB = secant from P"),
+        StudyFormula("Circle Theorems", "Angle Between Chords / Secants", "Inside: ½(arc₁ + arc₂)  |  Outside: ½(arc₁ − arc₂)", "Arcs are measured in degrees"),
+
+        // ==================== VECTORS (OPT MATH) ====================
+        StudyFormula("Vectors (Opt Math)", "Magnitude of a Vector", "|a⃗| = √(x² + y²)", "For column vector a⃗ = (x, y)"),
+        StudyFormula("Vectors (Opt Math)", "Unit Vector", "â = a⃗ / |a⃗|", "Direction vector with magnitude 1"),
+        StudyFormula("Vectors (Opt Math)", "Dot (Scalar) Product", "a⃗ · b⃗ = x₁x₂ + y₁y₂ = |a⃗||b⃗| cos θ", "Produces a scalar number"),
+        StudyFormula("Vectors (Opt Math)", "Angle Between Vectors", "cos θ = (a⃗ · b⃗) / (|a⃗| |b⃗|)", "Perpendicular when a⃗ · b⃗ = 0"),
+        StudyFormula("Vectors (Opt Math)", "Parallel Vectors Condition", "a⃗ = k b⃗   or   x₁/x₂ = y₁/y₂", "Scalar multiple of each other"),
+        StudyFormula("Vectors (Opt Math)", "Section Formula (Internal)", "r⃗ = (m₁b⃗ + m₂a⃗) / (m₁ + m₂)", "Divides join of A and B in ratio m₁ : m₂"),
+        StudyFormula("Vectors (Opt Math)", "Midpoint & Centroid", "M = (a⃗ + b⃗)/2   |   G = (a⃗ + b⃗ + c⃗)/3", "Centroid G of triangle △ABC"),
+
+        // ==================== MATRICES & DETERMINANTS (OPT MATH) ====================
+        StudyFormula("Matrices & Determinants (Opt Math)", "Determinant (2×2)", "|A| = ad − bc", "For matrix A = [[a, b], [c, d]]"),
+        StudyFormula("Matrices & Determinants (Opt Math)", "Inverse of 2×2 Matrix", "A⁻¹ = (1 / |A|) × [[d, −b], [−c, a]]", "Exists only when |A| ≠ 0 (non-singular)"),
+        StudyFormula("Matrices & Determinants (Opt Math)", "Singular Matrix", "|A| = 0", "Has no inverse"),
+        StudyFormula("Matrices & Determinants (Opt Math)", "Identity Property", "A · A⁻¹ = A⁻¹ · A = I", "Where I = [[1, 0], [0, 1]]"),
+        StudyFormula("Matrices & Determinants (Opt Math)", "Transpose & Product Rule", "(Aᵀ)ᵀ = A   |   (AB)ᵀ = BᵀAᵀ", "Rows and columns swap"),
+        StudyFormula("Matrices & Determinants (Opt Math)", "Cramer's Rule (2 Variables)", "x = Dₓ / D   |   y = Dᵧ / D", "Linear system solver using determinants"),
+
+        // ==================== TRIGONOMETRY IDENTITIES (OPT MATH) ====================
+        StudyFormula("Trigonometry Identities (Opt Math)", "Pythagorean Identities", "sin²θ + cos²θ = 1  |  1 + tan²θ = sec²θ  |  1 + cot²θ = cosec²θ", "Core identities for every proof"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Compound Angle (Sine)", "sin(A ± B) = sin A cos B ± cos A sin B", "Sum & difference of two angles"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Compound Angle (Cosine)", "cos(A ± B) = cos A cos B ∓ sin A sin B", "Notice the flipped sign"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Compound Angle (Tangent)", "tan(A ± B) = (tan A ± tan B) / (1 ∓ tan A tan B)", "Keep 1 ∓ tanA·tanB ≠ 0"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Double Angle Formulas", "sin 2A = 2sin A cos A  |  cos 2A = cos²A − sin²A = 1 − 2sin²A", "Also cos 2A = 2cos²A − 1"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Triple Angle Formulas", "sin 3A = 3sin A − 4sin³A  |  cos 3A = 4cos³A − 3cos A", "Frequently asked in Opt Math proofs"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Sub-multiple (Half Angle)", "sin A = 2sin(A/2)cos(A/2)  |  1 − cos A = 2sin²(A/2)", "1 + cos A = 2cos²(A/2)"),
+        StudyFormula("Trigonometry Identities (Opt Math)", "Sum to Product", "sin C + sin D = 2sin((C+D)/2)cos((C−D)/2)", "cos C + cos D = 2cos((C+D)/2)cos((C−D)/2)"),
+
+        // ==================== COORDINATE GEOMETRY (OPT MATH) ====================
+        StudyFormula("Coordinate Geometry (Opt Math)", "Distance Formula", "d = √((x₂ − x₁)² + (y₂ − y₁)²)", "Distance between (x₁, y₁) and (x₂, y₂)"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "Slope (Gradient)", "m = (y₂ − y₁) / (x₂ − x₁) = tan θ", "Parallel: m₁ = m₂  |  Perp: m₁ · m₂ = −1"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "Line Equations", "y = mx + c   |   y − y₁ = m(x − x₁)", "Slope-intercept & point-slope forms"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "Angle Between Two Lines", "tan θ = ± (m₁ − m₂) / (1 + m₁m₂)", "Use acute angle with absolute value"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "Perpendicular Distance", "d = |Ax₁ + By₁ + C| / √(A² + B²)", "From point (x₁, y₁) to line Ax + By + C = 0"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "Equation of a Circle", "(x − h)² + (y − k)² = r²", "Center (h, k), radius r"),
+        StudyFormula("Coordinate Geometry (Opt Math)", "General Circle Equation", "x² + y² + 2gx + 2fy + c = 0", "Center (−g, −f),  r = √(g² + f² − c)"),
+
+        // ==================== PHYSICS ====================
+        StudyFormula("Physics", "Newton's Second Law", "F = m × a", "Force (N) = mass (kg) × acceleration (m/s²)"),
+        StudyFormula("Physics", "Ohm's Law", "V = I × R", "Voltage = Current × Resistance"),
+        StudyFormula("Physics", "Kinetic Energy", "KE = ½ m v²", "Energy of a moving object"),
+        StudyFormula("Physics", "Potential Energy", "PE = m g h", "g ≈ 9.8 m/s² near Earth"),
+        StudyFormula("Physics", "Kinematic Equation", "v² = u² + 2as", "Links velocity, acceleration & distance"),
+        StudyFormula("Physics", "Electrical Power", "P = V × I = I²R", "Measured in Watts (W)"),
+        StudyFormula("Physics", "Wave Speed", "v = f × λ", "Frequency (Hz) × wavelength (m)"),
+        StudyFormula("Physics", "Einstein Mass-Energy", "E = m c²", "c ≈ 3 × 10⁸ m/s"),
+
+        // ==================== CHEMISTRY ====================
+        StudyFormula("Chemistry", "Ideal Gas Law", "PV = nRT", "Pressure, volume, moles, gas constant, temp (K)"),
+        StudyFormula("Chemistry", "Molarity", "M = n / V(L)", "Moles of solute per liter of solution"),
+        StudyFormula("Chemistry", "Density", "ρ = m / V", "Mass per unit volume"),
+        StudyFormula("Chemistry", "pH Scale Formula", "pH = -log₁₀[H⁺]", "pH < 7 acidic, 7 neutral, > 7 basic"),
+        StudyFormula("Chemistry", "Dilution Formula", "M₁V₁ = M₂V₂", "Conservation of moles during dilution"),
+        StudyFormula("Chemistry", "Percentage Yield", "% Yield = (Actual / Theoretical) × 100", "Lab reaction efficiency"),
+
+        // ==================== CS ====================
+        StudyFormula("CS", "Binary Search Complexity", "O(log n)", "Divide-and-conquer on sorted list"),
+        StudyFormula("CS", "Merge / Quick Sort Avg", "O(n log n)", "Efficient comparison sorting"),
+        StudyFormula("CS", "Hash Table Lookup", "O(1) avg", "Constant-time key-value access"),
+        StudyFormula("CS", "De Morgan's Laws", "!(A && B) = !A || !B", "Boolean logic simplification"),
+        StudyFormula("CS", "Bits to Bytes", "1 Byte = 8 bits • 1 KB = 1024 B", "Binary storage sizing"),
+        StudyFormula("CS", "HTTP Status Codes", "200 OK • 401 Auth • 404 Not Found • 500 Server", "Quick REST API debugging"),
+
+        // ==================== LANGUAGE ====================
+        StudyFormula("Language", "English Tenses Pattern", "S + V1 / V2 / will V1", "Present • Past • Future simple"),
+        StudyFormula("Language", "Active → Passive Voice", "Object + be + V3 (+ by Subject)", "e.g. 'The book was read by Samir.'"),
+        StudyFormula("Language", "नेपाली कारक (Cases)", "कर्ता (ले) • कर्म (लाई) • करण (द्वारा)", "Common Nepali grammatical markers"),
+    )
+}

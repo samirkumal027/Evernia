@@ -104,6 +104,12 @@ object MusicPlayerController {
         sendAction(context, EverniaMusicService.ACTION_TOGGLE_PLAY)
     }
 
+    fun pauseIfPlaying(context: Context) {
+        if (_state.value.isPlaying) {
+            sendAction(context, EverniaMusicService.ACTION_TOGGLE_PLAY)
+        }
+    }
+
     fun skipNext(context: Context) {
         sendAction(context, EverniaMusicService.ACTION_NEXT)
     }

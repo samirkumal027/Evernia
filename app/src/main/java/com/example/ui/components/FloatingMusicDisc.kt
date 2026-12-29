@@ -9,26 +9,23 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,8 +52,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,23 +63,26 @@ import com.example.data.MusicPlayerController
 import kotlin.math.roundToInt
 
 /**
- * Floating side spinning vinyl disc shown whenever a music track is loaded/playing
- * outside Music Studio. Users can drag it vertically along the right edge and tap
- * to expand quick playback controls or jump back into Music Studio.
+ * Compact spinning vinyl music disc docked at the lower edge (right or left side).
+ * - Single tap opens Music Studio immediately.
+ * - Long press opens a tiny quick-controls pill (Play/Pause, Next, Close).
+ * - Drag left/right to dock on either the lower-left or lower-right side, or slide slightly up/down.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FloatingMusicDiscOverlay(
+fun BoxScope.FloatingMusicDiscOverlay(
     visible: Boolean,
     onOpenMusicStudio: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val playback by MusicPlayerController.state.collectAsStateWithLifecycle()
     val track = playback.currentTrack ?: return
     if (!visible) return
 
-    var expanded by remember { mutableStateOf(false) }
+    var dockRight by remember { mutableStateOf(true) }
+    var showMiniControls by remember { mutableStateOf(false) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var dragAccumX by remember { mutableFloatStateOf(0f) }
 
     val transition = rememberInfiniteTransition(label = "vinyl_spin")
     val spinAngle by transition.animateFloat(
@@ -107,52 +106,101 @@ fun FloatingMusicDiscOverlay(
         )
     }
 
-    Row(
-        modifier = modifier
-            .offset { IntOffset(0, offsetY.roundToInt()) }
-            .padding(end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val discContent: @Composable () -> Unit = {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(50.dp)
+                .shadow(elevation = 10.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(discNeonBrush)
+                .semantics {
+                    contentDescription = if (playback.isPlaying) {
+                        "Playing ${track.title}. Tap to open Music Studio. Long press for controls. Drag left or right."
+                    } else {
+                        "Paused ${track.title}. Tap to open Music Studio. Long press for controls. Drag left or right."
+                    }
+                }
+                .pointerInput(dockRight) {
+                    detectDragGestures(
+                        onDragStart = { dragAccumX = 0f },
+                        onDragEnd = {
+                            if (dockRight && dragAccumX < -120f) dockRight = false
+                            else if (!dockRight && dragAccumX > 120f) dockRight = true
+                            dragAccumX = 0f
+                        },
+                        onDragCancel = { dragAccumX = 0f },
+                        onDrag = { _, dragAmount ->
+                            dragAccumX += dragAmount.x
+                            offsetY = (offsetY + dragAmount.y).coerceIn(-380f, 12f)
+                        },
+                    )
+                }
+                .combinedClickable(
+                    onClick = {
+                        showMiniControls = false
+                        onOpenMusicStudio()
+                    },
+                    onLongClick = { showMiniControls = !showMiniControls },
+                )
+                .testTag("floating_music_disc"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0A0F1F))
+                    .graphicsLayer {
+                        rotationZ = if (playback.isPlaying) spinAngle else 0f
+                    },
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.09f),
+                        radius = size.minDimension * 0.43f,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.07f),
+                        radius = size.minDimension * 0.34f,
+                        style = Stroke(width = 0.9.dp.toPx()),
+                    )
+                }
+                AsyncImage(
+                    model = track.artworkUrl.ifBlank { R.drawable.img_evernia_logo },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(25.dp)
+                        .clip(CircleShape),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0A0F1F)),
+                )
+            }
+        }
+    }
+
+    val miniControlsPill: @Composable () -> Unit = {
         AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
-            exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 }),
+            visible = showMiniControls,
+            enter = fadeIn(),
+            exit = fadeOut(),
         ) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 shadowElevation = 8.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 68.dp, max = 128.dp)
-                            .clickable {
-                                expanded = false
-                                onOpenMusicStudio()
-                            }
-                            .padding(end = 4.dp),
-                    ) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (playback.isPlaying) "Playing" else "Paused",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    }
                     IconButton(
                         onClick = { MusicPlayerController.togglePlayPause(context) },
                         modifier = Modifier.testTag("floating_disc_play_pause"),
@@ -175,20 +223,7 @@ fun FloatingMusicDiscOverlay(
                     }
                     IconButton(
                         onClick = {
-                            expanded = false
-                            onOpenMusicStudio()
-                        },
-                        modifier = Modifier.testTag("floating_disc_open_studio"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Open Music Studio",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            expanded = false
+                            showMiniControls = false
                             MusicPlayerController.stop(context)
                         },
                         modifier = Modifier.testTag("floating_disc_stop"),
@@ -202,63 +237,22 @@ fun FloatingMusicDiscOverlay(
                 }
             }
         }
+    }
 
-        // Spinning Vinyl Disc Trigger (56.dp accessible target, vertically draggable)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(56.dp)
-                .shadow(elevation = 10.dp, shape = CircleShape)
-                .clip(CircleShape)
-                .background(discNeonBrush)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        offsetY = (offsetY + dragAmount).coerceIn(-650f, 380f)
-                    }
-                }
-                .clickable { expanded = !expanded }
-                .testTag("floating_music_disc"),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0A0F1F))
-                    .graphicsLayer {
-                        rotationZ = if (playback.isPlaying) spinAngle else 0f
-                    },
-            ) {
-                // Subtle vinyl groove rings
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.09f),
-                        radius = size.minDimension * 0.43f,
-                        style = Stroke(width = 1.2.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.07f),
-                        radius = size.minDimension * 0.35f,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
-                // Center album art or new circular EVERNIA logo
-                AsyncImage(
-                    model = track.artworkUrl.ifBlank { R.drawable.img_evernia_logo },
-                    contentDescription = if (playback.isPlaying) "Music playing: ${track.title}" else "Music paused: ${track.title}",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape),
-                )
-                // Tiny vinyl center spindle
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0A0F1F)),
-                )
-            }
+    Row(
+        modifier = Modifier
+            .align(if (dockRight) Alignment.BottomEnd else Alignment.BottomStart)
+            .offset { IntOffset(0, offsetY.roundToInt()) }
+            .padding(horizontal = 10.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (dockRight) {
+            miniControlsPill()
+            discContent()
+        } else {
+            discContent()
+            miniControlsPill()
         }
     }
 }

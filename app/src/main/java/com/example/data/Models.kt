@@ -165,6 +165,7 @@ data class CommunityPost(
     val body: String = "",
     val status: String = "approved",
     val reportCount: Long = 0L,
+    val viewCount: Long = 0L,
     val mediaUrl: String = "",
     val mediaType: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -178,6 +179,21 @@ data class CommunityComment(
     val userId: String = "",
     val authorName: String = "",
     val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CommunityNotification(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val actorId: String = "",
+    val actorName: String = "",
+    val type: String = "like", // "like", "comment", "views"
+    val postId: String = "",
+    val postTitle: String = "",
+    val message: String = "",
+    val read: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 

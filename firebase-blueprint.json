@@ -165,10 +165,30 @@
         "body": { "type": "string" },
         "status": { "type": "string", "enum": ["approved", "hidden"] },
         "reportCount": { "type": "integer" },
+        "viewCount": { "type": "integer" },
+        "mediaUrl": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["", "image", "video"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "authorName", "topic", "title", "body", "status", "reportCount", "createdAt", "updatedAt"]
+    },
+    "CommunityNotification": {
+      "title": "CommunityNotification",
+      "description": "Real-time notification for likes, comments, and viral view milestones.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "type": { "type": "string", "enum": ["like", "comment", "views"] },
+        "postId": { "type": "string" },
+        "postTitle": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "actorId", "actorName", "type", "postId", "postTitle", "message", "read", "createdAt"]
     },
     "CommunityReport": {
       "title": "CommunityReport",
@@ -205,6 +225,7 @@
     "/users/{userId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/ExpenseEntry" }, "description": "User financial planning records." },
     "/users/{userId}/bookmarks/{bookmarkId}": { "schema": { "$ref": "#/entities/BookmarkItem" }, "description": "User saved bookmarks." },
     "/users/{userId}/readingProgress/{bookId}": { "schema": { "$ref": "#/entities/ReadingProgress" }, "description": "User reading progress per book." },
+    "/users/{userId}/notifications/{notifId}": { "schema": { "$ref": "#/entities/CommunityNotification" }, "description": "Community likes, comments, and viral views notifications." },
     "/books/{bookId}": { "schema": { "$ref": "#/entities/LibraryBook" }, "description": "Admin-managed Knowledge Library books." },
     "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Admin-managed platform announcements." },
     "/communityPosts/{postId}": { "schema": { "$ref": "#/entities/CommunityPost" }, "description": "Moderated community discussions." },

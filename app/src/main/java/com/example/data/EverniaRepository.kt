@@ -213,7 +213,7 @@ class EverniaRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             val userRef = db.collection("users").document(uid)
             path = userRef.path
-            for (sub in listOf("notes", "tasks", "expenses", "bookmarks", "readingProgress")) {
+            for (sub in listOf("notes", "tasks", "expenses", "bookmarks", "readingProgress", "notifications")) {
                 val snap = userRef.collection(sub).get().await()
                 for (doc in snap.documents) doc.reference.delete().await()
             }
@@ -719,17 +719,23 @@ class EverniaRepository(private val db: FirebaseFirestore) {
                 "body" to body.trim().take(3900),
                 "status" to "approved",
                 "reportCount" to 0L,
+                "viewCount" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             val isHttps = mediaUrl.startsWith("https://") && mediaType in listOf("image", "video")
             val isInlineJpeg = mediaUrl.startsWith("data:image/jpeg;base64,") && mediaType == "image" && mediaUrl.length <= 450_000
+            val isInlineVideo = Regex("^data:video/(mp4|webm|3gpp);base64,[A-Za-z0-9+/=]+$").matches(mediaUrl) &&
+                mediaType == "video" && mediaUrl.length <= 450_000
             if (isHttps) {
                 data["mediaUrl"] = mediaUrl.take(1200)
                 data["mediaType"] = mediaType
             } else if (isInlineJpeg) {
                 data["mediaUrl"] = mediaUrl
                 data["mediaType"] = "image"
+            } else if (isInlineVideo) {
+                data["mediaUrl"] = mediaUrl
+                data["mediaType"] = "video"
             }
             ref.set(data).await()
             Result.success(Unit)
@@ -878,6 +884,130 @@ class EverniaRepository(private val db: FirebaseFirestore) {
         return try {
             requireUserId()
             db.collection("communityPosts").document(postId).collection("comments").document(commentId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Community Post Views & Real-Time Notifications ---
+    suspend fun incrementPostViewCount(postId: String): Result<Long> {
+        val path = "communityPosts/$postId"
+        return try {
+            requireUserId()
+            val ref = db.collection("communityPosts").document(postId)
+            val newCount = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                if (!snap.exists()) return@runTransaction 0L
+                val current = (snap.get("viewCount") as? Number)?.toLong() ?: 0L
+                val next = current + 1L
+                tx.update(ref, "viewCount", next)
+                next
+            }.await()
+            Result.success(newCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun observeNotifications(): Flow<List<CommunityNotification>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/notifications"
+        emitAll(
+            db.collection("users").document(uid).collection("notifications")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CommunityNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .take(50)
+                }
+                .handleFirestoreStream(uid, path, OperationType.LIST)
+        )
+    }
+
+    suspend fun createNotification(
+        targetUserId: String,
+        actorName: String,
+        type: String,
+        postId: String,
+        postTitle: String,
+        message: String,
+    ): Result<Unit> {
+        val safeTarget = targetUserId.trim()
+        val safeType = if (type in listOf("like", "comment", "views")) type else "like"
+        var path = "users/$safeTarget/notifications"
+        return try {
+            val uid = requireUserId()
+            if (safeTarget.isBlank() || safeTarget == uid) return Result.success(Unit)
+            val ref = db.collection("users").document(safeTarget).collection("notifications").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to safeTarget,
+                    "actorId" to uid,
+                    "actorName" to actorName.trim().ifBlank { "Member" }.take(80),
+                    "type" to safeType,
+                    "postId" to postId.take(128),
+                    "postTitle" to postTitle.take(140),
+                    "message" to message.trim().ifBlank { "New activity on your post." }.take(300),
+                    "read" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Non-blocking best effort: don't fail likes/comments if notification write fails
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markNotificationRead(notifId: String): Result<Unit> {
+        val path = "users/notifications/$notifId"
+        return try {
+            val uid = requireUserId()
+            db.collection("users").document(uid).collection("notifications").document(notifId)
+                .update("read", true)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllNotificationsRead(notifIds: List<String>): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val batch = db.batch()
+            notifIds.take(40).forEach { id ->
+                val ref = db.collection("users").document(uid).collection("notifications").document(id)
+                batch.update(ref, "read", true)
+            }
+            if (notifIds.isNotEmpty()) batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(notifId: String): Result<Unit> {
+        val path = "users/notifications/$notifId"
+        return try {
+            val uid = requireUserId()
+            db.collection("users").document(uid).collection("notifications").document(notifId)
+                .delete()
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

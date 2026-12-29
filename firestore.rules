@@ -161,11 +161,25 @@ service cloud.firestore {
         (!('mediaUrl' in data) || (data.mediaUrl is string && (
           data.mediaUrl == '' ||
           (data.mediaUrl.size() <= 1200 && data.mediaUrl.matches('^https://.*')) ||
-          (data.mediaUrl.size() <= 450000 && data.mediaUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+          (data.mediaUrl.size() <= 450000 && data.mediaUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')) ||
+          (data.mediaUrl.size() <= 450000 && data.mediaUrl.matches('^data:video/(mp4|webm|3gpp);base64,[A-Za-z0-9+/=]+$'))
         ))) &&
         (!('mediaType' in data) || data.mediaType in ['', 'image', 'video']) &&
+        (!('viewCount' in data) || (data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 100000000)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.type in ['like', 'comment', 'views'] &&
+        data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128 &&
+        data.postTitle is string && data.postTitle.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
+        data.read is bool && data.read == false &&
+        isValidTimestamp(data.createdAt);
     }
 
     function isValidCommunityReport(data) {
@@ -335,6 +349,25 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(bookId);
       }
+
+      // Real-time Community Notifications (likes, comments, viral views)
+      match /notifications/{notifId} {
+        allow get: if isValidId(notifId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(notifId) &&
+          incoming().actorId == request.auth.uid &&
+          incoming().actorId != userId &&
+          incoming().keys().hasAll(['userId', 'actorId', 'actorName', 'type', 'postId', 'postTitle', 'message', 'read', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'actorId', 'actorName', 'type', 'postId', 'postTitle', 'message', 'read', 'createdAt']) &&
+          isValidNotification(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(notifId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+          incoming().read is bool;
+
+        allow delete: if isOwner(userId) && isValidId(notifId);
+      }
     }
 
     // --- Admin-Managed Knowledge Library ---
@@ -382,8 +415,9 @@ service cloud.firestore {
         incoming().userId == request.auth.uid &&
         incoming().status == 'approved' &&
         incoming().reportCount == 0 &&
+        (!('viewCount' in incoming()) || incoming().viewCount == 0) &&
         incoming().keys().hasAll(['userId', 'authorName', 'topic', 'title', 'body', 'status', 'reportCount', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'authorName', 'topic', 'title', 'body', 'status', 'reportCount', 'mediaUrl', 'mediaType', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'authorName', 'topic', 'title', 'body', 'status', 'reportCount', 'viewCount', 'mediaUrl', 'mediaType', 'createdAt', 'updatedAt']) &&
         isValidCommunityPost(incoming());
 
       allow update: if isSignedIn() && isValidId(postId) && isValidCommunityPost(incoming()) && (
@@ -396,7 +430,14 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().status == existing().status &&
           incoming().reportCount == existing().reportCount &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'topic', 'mediaUrl', 'mediaType', 'updatedAt']))
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'topic', 'mediaUrl', 'mediaType', 'updatedAt'])) ||
+        (incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().status == existing().status &&
+          incoming().reportCount == existing().reportCount &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewCount']) &&
+          incoming().viewCount is int &&
+          incoming().viewCount == (('viewCount' in existing() ? existing().viewCount : 0) + 1))
       );
 
       allow delete: if isSignedIn() && isValidId(postId) && (existing().userId == request.auth.uid || isAdmin());

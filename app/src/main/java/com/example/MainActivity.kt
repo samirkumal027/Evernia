@@ -355,8 +355,11 @@ private fun EverniaWorkspaceShell(
     val activeDisplayName by viewModel.activeDisplayName.collectAsStateWithLifecycle()
     val strings = remember(prefs.language) { localizedStrings(prefs.language) }
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val ringingAlarm by AlarmRinger.activeAlarm.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val seenNotifIds = remember { mutableSetOf<String>() }
+    var notifPrimed by remember { mutableStateOf(false) }
 
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
     var showAccount by remember { mutableStateOf(false) }
@@ -370,6 +373,21 @@ private fun EverniaWorkspaceShell(
             snackbarHostState.showSnackbar(it)
             viewModel.clearBanner()
         }
+    }
+
+    LaunchedEffect(notificationsState) {
+        val success = notificationsState as? com.example.data.UiState.Success ?: return@LaunchedEffect
+        val items = success.data
+        if (!notifPrimed) {
+            items.forEach { seenNotifIds.add(it.id) }
+            notifPrimed = true
+            return@LaunchedEffect
+        }
+        items.filter { !it.read && it.id.isNotBlank() && seenNotifIds.add(it.id) }
+            .forEach { notif ->
+                com.example.data.CommunityAlertHelper.postAlert(context, notif)
+                viewModel.showBanner(notif.message)
+            }
     }
 
     val openTool: (ToolInfo) -> Unit = { tool ->
@@ -611,7 +629,6 @@ private fun EverniaWorkspaceShell(
                         FloatingMusicDiscOverlay(
                             visible = selectedTool?.mode != "music_studio",
                             onOpenMusicStudio = { openTool(musicStudioTool) },
-                            modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
                 }

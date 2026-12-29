@@ -26,25 +26,42 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.Manifest
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +77,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,8 +94,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.Announcement
+import com.example.data.CommunityAlertHelper
 import com.example.data.CommunityComment
+import com.example.data.CommunityNotification
 import com.example.data.CommunityPost
+import com.example.data.FirebaseMediaStorage
+import com.example.data.MusicPlayerController
 import com.example.data.UiState
 import com.example.ui.components.EverniaAvatar
 import com.example.ui.theme.everniaCardBorder
@@ -104,9 +126,12 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
     val context = LocalContext.current
     val state by viewModel.communityPostsState.collectAsStateWithLifecycle()
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
+    val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val isUploadingMedia by viewModel.isUploadingMedia.collectAsStateWithLifecycle()
     val posts = (state as? UiState.Success<List<CommunityPost>>)?.data.orEmpty()
     val announcements = (announcementsState as? UiState.Success<List<Announcement>>)?.data.orEmpty()
+    val notifications = (notificationsState as? UiState.Success<List<CommunityNotification>>)?.data.orEmpty()
+    val unreadCount = remember(notifications) { notifications.count { !it.read } }
 
     val isAdmin = viewModel.isAdmin
     val myUid = viewModel.signedInUid.orEmpty()
@@ -117,14 +142,23 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
     var showComposerDialog by remember { mutableStateOf(false) }
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var showAdminPostDialog by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
 
     var editingPost by remember { mutableStateOf<CommunityPost?>(null) }
     var deleteConfirmPost by remember { mutableStateOf<CommunityPost?>(null) }
     var reportTarget by remember { mutableStateOf<CommunityPost?>(null) }
     var reportReason by remember { mutableStateOf("") }
     var commentTarget by remember { mutableStateOf<CommunityPost?>(null) }
-    var previewVideoUrl by remember { mutableStateOf<String?>(null) }
-    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    var previewVideoPost by remember { mutableStateOf<CommunityPost?>(null) }
+    var previewImagePost by remember { mutableStateOf<CommunityPost?>(null) }
+
+    var hasNotifPerm by remember { mutableStateOf(CommunityAlertHelper.hasNotificationPermission(context)) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted
+        if (granted) CommunityAlertHelper.ensureChannel(context)
+    }
 
     // Local preview attachments keyed by post title for the current session
     var localAttachedUri by remember { mutableStateOf<Uri?>(null) }
@@ -152,7 +186,27 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("EVERNIA WORLD Community", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Share posts, ideas, questions, feedback & suggestions together.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Share photos, videos, ideas & alerts. Auto-protected against explicit content.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!isGuest) {
+                            IconButton(
+                                onClick = { showNotificationsSheet = true },
+                                modifier = Modifier.testTag("community_notifications_button"),
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadCount > 0) {
+                                            Badge { Text(if (unreadCount > 9) "9+" else "$unreadCount") }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (unreadCount > 0) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                                        contentDescription = "Community notifications",
+                                        tint = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -311,9 +365,13 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
         }
 
         items(filteredPosts, key = { it.id }) { post ->
+            LaunchedEffect(post.id, myUid) {
+                viewModel.recordPostView(post)
+            }
             val isOwner = myUid.isNotBlank() && post.userId == myUid
             val canDelete = isOwner || isAdmin
             val timeLabel = formatRelativeTime(post.createdAt?.toDate()?.time)
+            val viewsLabel = if (post.viewCount > 0L) "${post.viewCount} views" else ""
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -330,7 +388,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = listOf(post.topic.ifBlank { "Post" }, timeLabel).filter { it.isNotBlank() }.joinToString(" • "),
+                                text = listOf(post.topic.ifBlank { "Post" }, timeLabel, viewsLabel).filter { it.isNotBlank() }.joinToString(" • "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -353,23 +411,39 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     }
                     if (post.mediaUrl.isNotBlank()) {
                         if (post.mediaType == "video") {
+                            val isDirect = FirebaseMediaStorage.isDirectVideoStream(post.mediaUrl)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 62.dp)
-                                    .clickable { previewVideoUrl = post.mediaUrl },
+                                    .heightIn(min = 68.dp)
+                                    .clickable { previewVideoPost = post },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(Icons.Filled.PlayCircle, contentDescription = "Watch video", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                                    Icon(Icons.Filled.PlayCircle, contentDescription = "Watch video with sound", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Tap to play video", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                        Text("Plays right inside EVERNIA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            if (isDirect) "Tap to play video (with sound)" else "Tap to open video",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            if (isDirect) "In-app player • Download available" else "External video link • Safe checked",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (isDirect) {
+                                        IconButton(
+                                            onClick = { viewModel.downloadCommunityMedia(context, post.mediaUrl, post.title, isVideo = true) },
+                                        ) {
+                                            Icon(Icons.Filled.Download, contentDescription = "Download video", tint = MaterialTheme.colorScheme.primary)
+                                        }
                                     }
                                 }
                             }
@@ -381,10 +455,10 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                     .heightIn(min = 160.dp, max = 260.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                    .clickable { previewImageUrl = post.mediaUrl },
+                                    .clickable { previewImagePost = post },
                             ) {
                                 AsyncImage(
-                                    model = com.example.data.FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
+                                    model = FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
                                     contentDescription = post.title,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
@@ -409,7 +483,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
-                            onClick = { viewModel.togglePostLike(post.id, isLikedByMe) },
+                            onClick = { viewModel.togglePostLike(post, isLikedByMe) },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("post_like_${post.id}"),
                         ) {
                             Icon(
@@ -485,10 +559,15 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
         var draftTopic by remember(target?.id) { mutableStateOf(target?.topic?.takeIf { it in CommunityTopics } ?: "Post") }
         var draftTitle by remember(target?.id) { mutableStateOf(target?.title.orEmpty()) }
         var draftBody by remember(target?.id) { mutableStateOf(target?.body.orEmpty()) }
+        var draftVideoLink by remember(target?.id) { mutableStateOf("") }
         var isSubmitting by remember(target?.id) { mutableStateOf(false) }
         var dialogError by remember(target?.id) { mutableStateOf<String?>(null) }
-        val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val isLocalVideo = remember(localAttachedUri) {
+            localAttachedUri?.let { context.contentResolver.getType(it).orEmpty().startsWith("video/") } == true
+        }
+        val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             localAttachedUri = uri
+            if (uri != null) draftVideoLink = ""
             dialogError = null
         }
 
@@ -527,44 +606,72 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     )
                     if (target == null) {
                         OutlinedButton(
-                            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                             enabled = !isUploadingMedia && !isSubmitting,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (localAttachedUri == null) "Attach Photo" else "Change Photo")
+                            Text(if (localAttachedUri == null) "Attach Photo / Video" else "Change Photo / Video")
+                        }
+                        if (localAttachedUri == null) {
+                            OutlinedTextField(
+                                value = draftVideoLink,
+                                onValueChange = { draftVideoLink = it.take(1000); dialogError = null },
+                                label = { Text("Or paste video link (https://…)") },
+                                leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("post_video_link_input"),
+                            )
                         }
                         localAttachedUri?.let { uri ->
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 120.dp, max = 200.dp)
+                                    .heightIn(min = 100.dp, max = 200.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                             ) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = "Selected photo preview",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                                )
+                                if (isLocalVideo) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(Icons.Filled.PlayCircle, contentDescription = "Selected video", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                                        Text(
+                                            "Video attached (short clips upload free; large videos use Storage or link)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = "Selected photo preview",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                                    )
+                                }
                                 IconButton(
                                     onClick = { localAttachedUri = null },
                                     modifier = Modifier.align(Alignment.TopEnd),
                                 ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Remove photo")
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove attachment")
                                 }
                             }
-                            if (isUploadingMedia) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                    Text("Saving photo…", style = MaterialTheme.typography.labelSmall)
-                                }
-                            } else {
+                        }
+                        if (isUploadingMedia) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                Text("Checking safety & uploading…", style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    "Photos save permanently for free in the Community feed.",
+                                    "Auto-safety blocks sexual/explicit content automatically.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -588,12 +695,14 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 title = draftTitle.trim(),
                                 body = draftBody.trim(),
                                 mediaUri = localAttachedUri,
+                                externalVideoUrl = draftVideoLink.trim(),
                                 onDone = { ok, err ->
                                     isSubmitting = false
                                     if (ok) {
                                         showComposerDialog = false
                                         editingPost = null
                                         localAttachedUri = null
+                                        draftVideoLink = ""
                                     } else {
                                         dialogError = err ?: "Could not publish post."
                                     }
@@ -620,7 +729,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     },
                     enabled = !isUploadingMedia && !isSubmitting && draftTitle.isNotBlank() && draftBody.isNotBlank(),
                     modifier = Modifier.testTag("post_publish_button"),
-                ) { Text(if (isUploadingMedia) "Uploading…" else if (isSubmitting) "Saving…" else if (target == null) "Publish" else "Save") }
+                ) { Text(if (isUploadingMedia) "Checking…" else if (isSubmitting) "Saving…" else if (target == null) "Publish" else "Save") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -854,7 +963,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                             onClick = {
                                 if (draftComment.isNotBlank() && !isSendingComment) {
                                     isSendingComment = true
-                                    viewModel.addPostComment(target.id, draftComment) { ok, err ->
+                                    viewModel.addPostComment(target, draftComment) { ok, err ->
                                         isSendingComment = false
                                         if (ok) draftComment = "" else commentError = err
                                     }
@@ -875,59 +984,255 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
         }
     }
 
-    // In-app Video Player Dialog
-    previewVideoUrl?.let { url ->
-        AlertDialog(
-            onDismissRequest = { previewVideoUrl = null },
-            title = { Text("Video") },
-            text = {
-                AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val mc = MediaController(ctx)
-                            mc.setAnchorView(this)
-                            setMediaController(mc)
-                            setVideoURI(Uri.parse(url))
-                            setOnPreparedListener { mp ->
-                                mp.isLooping = false
-                                start()
+    // Real-time Community Notifications Bottom Sheet (likes, comments, viral views)
+    if (showNotificationsSheet) {
+        ModalBottomSheet(onDismissRequest = { showNotificationsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Notifications" + if (unreadCount > 0) " ($unreadCount)" else "",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (unreadCount > 0) {
+                        TextButton(onClick = {
+                            viewModel.markAllNotificationsRead(notifications.filter { !it.read }.map { it.id })
+                        }) {
+                            Text("Mark all read")
+                        }
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                    OutlinedButton(
+                        onClick = { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Enable Phone Alerts for Likes & Views")
+                    }
+                }
+                HorizontalDivider()
+                if (notifications.isEmpty()) {
+                    Text(
+                        "No notifications yet. You'll get alerts here when people like, comment, or push your posts viral!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 18.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(notifications, key = { it.id }) { notif ->
+                            val nIcon = when (notif.type) {
+                                "like" -> Icons.Filled.Favorite
+                                "comment" -> Icons.Filled.ChatBubbleOutline
+                                "views" -> Icons.Filled.Whatshot
+                                else -> Icons.Filled.Notifications
+                            }
+                            val nTint = when (notif.type) {
+                                "like" -> MaterialTheme.colorScheme.error
+                                "views" -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (notif.read) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (!notif.read) viewModel.markNotificationRead(notif.id) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(nIcon, contentDescription = notif.type, tint = nTint, modifier = Modifier.size(22.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(notif.message, style = MaterialTheme.typography.bodyMedium, fontWeight = if (notif.read) FontWeight.Normal else FontWeight.SemiBold)
+                                        Text(formatRelativeTime(notif.createdAt?.toDate()?.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = { viewModel.deleteNotification(notif.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "Delete notification", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
+                    }
+                }
+            }
+        }
+    }
+
+    // In-app Video Player Dialog (Sound + Mute Toggle + Download + Delete)
+    previewVideoPost?.let { post ->
+        val url = post.mediaUrl
+        val isDirect = FirebaseMediaStorage.isDirectVideoStream(url)
+        val canDelete = isAdmin || (myUid.isNotBlank() && post.userId == myUid)
+        var isMuted by remember(post.id) { mutableStateOf(false) }
+        var playerRef by remember(post.id) { mutableStateOf<MediaPlayer?>(null) }
+
+        LaunchedEffect(post.id, isMuted) {
+            playerRef?.let { mp ->
+                runCatching {
+                    val v = if (isMuted) 0f else 1f
+                    mp.setVolume(v, v)
+                }
+            }
+        }
+        LaunchedEffect(post.id) {
+            if (isDirect) {
+                runCatching { MusicPlayerController.pauseIfPlaying(context) }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { previewVideoPost = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(post.title.ifBlank { "Video" }, modifier = Modifier.weight(1f), maxLines = 1)
+                    if (isDirect) {
+                        IconButton(onClick = { isMuted = !isMuted }) {
+                            Icon(
+                                if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isMuted) "Unmute video" else "Mute video",
+                            )
+                        }
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isDirect) {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val mc = MediaController(ctx)
+                                    mc.setAnchorView(this)
+                                    setMediaController(mc)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        setAudioAttributes(
+                                            AudioAttributes.Builder()
+                                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                                .build()
+                                        )
+                                    }
+                                    setVideoURI(FirebaseMediaStorage.resolvePlayableVideoUri(ctx, url))
+                                    setOnPreparedListener { mp ->
+                                        playerRef = mp
+                                        mp.isLooping = false
+                                        val v = if (isMuted) 0f else 1f
+                                        mp.setVolume(v, v)
+                                        start()
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    } else {
+                        Text(
+                            "This is an external video link. Tap 'Open Video' to watch with full audio and quality.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (isDirect) {
+                            OutlinedButton(
+                                onClick = { viewModel.downloadCommunityMedia(context, url, post.title, isVideo = true) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Download")
+                            }
+                        }
+                        if (canDelete) {
+                            OutlinedButton(
+                                onClick = {
+                                    previewVideoPost = null
+                                    deleteConfirmPost = post
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                }) { Text("Open External") }
+                }) { Text(if (isDirect) "Open External" else "Open Video") }
             },
             dismissButton = {
-                TextButton(onClick = { previewVideoUrl = null }) { Text("Close") }
+                TextButton(onClick = { previewVideoPost = null }) { Text("Close") }
             },
         )
     }
 
-    // Full Photo Preview Dialog
-    previewImageUrl?.let { url ->
+    // Full Photo Preview Dialog (Download + Delete)
+    previewImagePost?.let { post ->
+        val canDelete = isAdmin || (myUid.isNotBlank() && post.userId == myUid)
         AlertDialog(
-            onDismissRequest = { previewImageUrl = null },
+            onDismissRequest = { previewImagePost = null },
             text = {
-                AsyncImage(
-                    model = com.example.data.FirebaseMediaStorage.decodeMediaModel(url),
-                    contentDescription = "Full photo preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 240.dp, max = 440.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AsyncImage(
+                        model = FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
+                        contentDescription = "Full photo preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 220.dp, max = 420.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { viewModel.downloadCommunityMedia(context, post.mediaUrl, post.title, isVideo = false) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download")
+                        }
+                        if (canDelete) {
+                            OutlinedButton(
+                                onClick = {
+                                    previewImagePost = null
+                                    deleteConfirmPost = post
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = { previewImageUrl = null }) { Text("Close") }
+                TextButton(onClick = { previewImagePost = null }) { Text("Close") }
             },
         )
     }

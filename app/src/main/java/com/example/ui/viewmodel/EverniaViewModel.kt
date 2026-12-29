@@ -183,6 +183,12 @@ class EverniaViewModel(
     val communityPostsState: StateFlow<UiState<List<CommunityPost>>> =
         observeOrEmpty(true, { repository.observeCommunityPosts() }, "community posts")
 
+    val notificationsState: StateFlow<UiState<List<com.example.data.CommunityNotification>>> =
+        observeOrEmpty(true, { repository.observeNotifications() }, "notifications")
+
+    private val seenPostViews = mutableSetOf<String>()
+    private val viralMilestones = setOf(10L, 50L, 100L, 500L, 1_000L, 5_000L, 10_000L)
+
     val adminReportsState: StateFlow<UiState<List<CommunityReport>>> =
         observeOrEmpty(isAdmin, { repository.observeAdminReports() }, "moderation reports")
 
@@ -859,6 +865,7 @@ class EverniaViewModel(
         title: String,
         body: String,
         mediaUri: android.net.Uri?,
+        externalVideoUrl: String = "",
         onDone: (Boolean, String?) -> Unit = { _, _ -> },
     ) {
         if (signedInUid.isNullOrBlank()) {
@@ -868,13 +875,40 @@ class EverniaViewModel(
             return
         }
         viewModelScope.launch {
+            val cleanLink = externalVideoUrl.trim()
+            if (cleanLink.isNotBlank() && !cleanLink.startsWith("https://", ignoreCase = true)) {
+                val msg = "Please enter a valid https:// video link."
+                showBanner(msg)
+                onDone(false, msg)
+                return@launch
+            }
+            val isLocalVideo = mediaUri != null &&
+                context.contentResolver.getType(mediaUri).orEmpty().startsWith("video/")
+
+            // Automated sexual / NSFW content moderation check (local keywords + Gemini vision/text)
+            _isUploadingMedia.value = true
+            val safety = com.example.data.ContentSafetyModerator.verifyPostSafety(
+                context = context.applicationContext,
+                title = title,
+                body = body,
+                mediaUri = mediaUri,
+                isVideo = isLocalVideo,
+                externalVideoUrl = cleanLink,
+            )
+            if (!safety.allowed) {
+                _isUploadingMedia.value = false
+                val msg = safety.reason.ifBlank { "Blocked: Sexual or inappropriate content is not allowed." }
+                showBanner(msg)
+                onDone(false, msg)
+                return@launch
+            }
+
             var mediaUrl = ""
             var mediaType = ""
             if (mediaUri != null) {
-                _isUploadingMedia.value = true
                 val upload = com.example.data.FirebaseMediaStorage.uploadMedia(context.applicationContext, mediaUri)
-                _isUploadingMedia.value = false
                 if (upload.isFailure) {
+                    _isUploadingMedia.value = false
                     val msg = upload.exceptionOrNull()?.message ?: "Media upload failed."
                     showBanner(msg)
                     onDone(false, msg)
@@ -882,6 +916,7 @@ class EverniaViewModel(
                 }
                 val uploaded = upload.getOrNull()
                 if (uploaded == null) {
+                    _isUploadingMedia.value = false
                     val msg = "Media upload returned empty result."
                     showBanner(msg)
                     onDone(false, msg)
@@ -889,10 +924,22 @@ class EverniaViewModel(
                 }
                 mediaUrl = uploaded.downloadUrl
                 mediaType = uploaded.mediaType
+            } else if (cleanLink.isNotBlank()) {
+                mediaUrl = cleanLink
+                mediaType = "video"
             }
-            repository.createCommunityPost(userDisplayName, topic, title, body, mediaUrl, mediaType)
+            _isUploadingMedia.value = false
+
+            val activeName = _activeDisplayName.value.ifBlank { userDisplayName }
+            repository.createCommunityPost(activeName, topic, title, body, mediaUrl, mediaType)
                 .onSuccess {
-                    showBanner(if (mediaUrl.isNotBlank()) "Published with media!" else "Post published!")
+                    showBanner(
+                        when {
+                            mediaType == "video" -> "Video post published!"
+                            mediaUrl.isNotBlank() -> "Published with photo!"
+                            else -> "Post published!"
+                        }
+                    )
                     onDone(true, null)
                 }
                 .onFailure {
@@ -979,14 +1026,48 @@ class EverniaViewModel(
         return repository.observePostLikes(postId).catch { emit(emptySet()) }
     }
 
-    fun togglePostLike(postId: String, currentlyLiked: Boolean) {
+    fun togglePostLike(post: CommunityPost, currentlyLiked: Boolean) {
         if (signedInUid.isNullOrBlank()) {
             showBanner("Sign in with Google to like posts.")
             return
         }
+        val activeName = _activeDisplayName.value.ifBlank { userDisplayName }
         viewModelScope.launch {
-            repository.togglePostLike(postId, currentlyLiked)
+            repository.togglePostLike(post.id, currentlyLiked)
+                .onSuccess {
+                    if (!currentlyLiked && post.userId.isNotBlank() && post.userId != signedInUid) {
+                        repository.createNotification(
+                            targetUserId = post.userId,
+                            actorName = activeName,
+                            type = "like",
+                            postId = post.id,
+                            postTitle = post.title,
+                            message = "$activeName liked your post \"${post.title.take(60)}\".",
+                        )
+                    }
+                }
                 .onFailure { showBanner(it.message ?: "Could not update like.") }
+        }
+    }
+
+    fun recordPostView(post: CommunityPost) {
+        val uid = signedInUid ?: return
+        if (post.id.isBlank() || post.userId == uid || !seenPostViews.add(post.id)) return
+        val activeName = _activeDisplayName.value.ifBlank { userDisplayName }
+        viewModelScope.launch {
+            repository.incrementPostViewCount(post.id).onSuccess { newViews ->
+                if (newViews in viralMilestones && post.userId.isNotBlank() && post.userId != uid) {
+                    val label = if (newViews >= 100L) "Viral!" else "Trending!"
+                    repository.createNotification(
+                        targetUserId = post.userId,
+                        actorName = activeName,
+                        type = "views",
+                        postId = post.id,
+                        postTitle = post.title,
+                        message = "$label Your post \"${post.title.take(60)}\" reached $newViews views!",
+                    )
+                }
+            }
         }
     }
 
@@ -997,7 +1078,11 @@ class EverniaViewModel(
         return repository.observePostComments(postId).catch { emit(emptyList()) }
     }
 
-    fun addPostComment(postId: String, text: String, onDone: (Boolean, String?) -> Unit = { _, _ -> }) {
+    fun addPostComment(
+        post: CommunityPost,
+        text: String,
+        onDone: (Boolean, String?) -> Unit = { _, _ -> },
+    ) {
         if (signedInUid.isNullOrBlank()) {
             val msg = "Sign in with Google to comment."
             showBanner(msg)
@@ -1009,9 +1094,28 @@ class EverniaViewModel(
             onDone(false, "Write a comment first.")
             return
         }
+        val activeName = _activeDisplayName.value.ifBlank { userDisplayName }
         viewModelScope.launch {
-            repository.addPostComment(postId, userDisplayName, clean)
-                .onSuccess { onDone(true, null) }
+            val safety = com.example.data.ContentSafetyModerator.verifyCommentSafety(clean)
+            if (!safety.allowed) {
+                showBanner(safety.reason)
+                onDone(false, safety.reason)
+                return@launch
+            }
+            repository.addPostComment(post.id, activeName, clean)
+                .onSuccess {
+                    if (post.userId.isNotBlank() && post.userId != signedInUid) {
+                        repository.createNotification(
+                            targetUserId = post.userId,
+                            actorName = activeName,
+                            type = "comment",
+                            postId = post.id,
+                            postTitle = post.title,
+                            message = "$activeName commented on \"${post.title.take(50)}\": ${clean.take(80)}",
+                        )
+                    }
+                    onDone(true, null)
+                }
                 .onFailure {
                     val msg = it.message ?: "Could not post comment."
                     showBanner(msg)
@@ -1026,6 +1130,41 @@ class EverniaViewModel(
             repository.deletePostComment(postId, commentId)
                 .onSuccess { showBanner("Comment deleted.") }
                 .onFailure { showBanner(it.message ?: "Delete failed.") }
+        }
+    }
+
+    fun markNotificationRead(notifId: String) {
+        if (signedInUid.isNullOrBlank()) return
+        viewModelScope.launch { repository.markNotificationRead(notifId) }
+    }
+
+    fun markAllNotificationsRead(notifIds: List<String>) {
+        if (signedInUid.isNullOrBlank() || notifIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.markAllNotificationsRead(notifIds)
+                .onSuccess { showBanner("All notifications marked as read.") }
+        }
+    }
+
+    fun deleteNotification(notifId: String) {
+        if (signedInUid.isNullOrBlank()) return
+        viewModelScope.launch { repository.deleteNotification(notifId) }
+    }
+
+    fun downloadCommunityMedia(
+        context: android.content.Context,
+        mediaUrl: String,
+        title: String,
+        isVideo: Boolean,
+    ) {
+        viewModelScope.launch {
+            com.example.data.FirebaseMediaStorage.downloadMediaToDevice(
+                context = context.applicationContext,
+                mediaUrl = mediaUrl,
+                title = title,
+                isVideo = isVideo,
+            ).onSuccess { msg -> showBanner(msg) }
+                .onFailure { err -> showBanner(err.message ?: "Download failed.") }
         }
     }
 

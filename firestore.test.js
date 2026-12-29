@@ -268,3 +268,75 @@ test("Unique case-insensitive usernames enforce ownership and block duplicates",
   await assertSucceeds(aliceDb.collection("usernames").doc("samir").delete());
 });
 
+test("Community viewCount increments by +1, short inline video allowed, and notifications isolated", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("communityPosts").doc("vid_1").set({
+      userId: ALICE_UID,
+      authorName: "Alice",
+      topic: "Tech",
+      title: "Short Demo",
+      body: "Testing short clip",
+      status: "approved",
+      reportCount: 0,
+      viewCount: 0,
+      mediaUrl: "data:video/mp4;base64,AAAAIGZ0eXBpc29t",
+      mediaType: "video",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob can increment viewCount by exactly +1
+  await assertSucceeds(
+    bobDb.collection("communityPosts").doc("vid_1").update({ viewCount: 1 })
+  );
+  // Bob cannot jump viewCount arbitrarily or edit title
+  await assertFails(
+    bobDb.collection("communityPosts").doc("vid_1").update({ viewCount: 999 })
+  );
+  await assertFails(
+    bobDb.collection("communityPosts").doc("vid_1").update({ title: "Hacked" })
+  );
+
+  // Bob can send a like notification to Alice
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_1").set({
+      userId: ALICE_UID,
+      actorId: BOB_UID,
+      actorName: "Bob",
+      type: "like",
+      postId: "vid_1",
+      postTitle: "Short Demo",
+      message: "Bob liked your post",
+      read: false,
+      createdAt: now,
+    })
+  );
+
+  // Bob cannot read Alice's notifications or spoof Alice as actor
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("notifications").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_bad").set({
+      userId: ALICE_UID,
+      actorId: ALICE_UID,
+      actorName: "Alice",
+      type: "like",
+      postId: "vid_1",
+      postTitle: "Short Demo",
+      message: "Spoof",
+      read: false,
+      createdAt: now,
+    })
+  );
+
+  // Alice can read, mark read, and delete her notification
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notifications").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_1").update({ read: true }));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_1").delete());
+});
+
+

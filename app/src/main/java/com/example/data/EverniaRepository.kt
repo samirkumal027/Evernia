@@ -722,9 +722,14 @@ class EverniaRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            if (mediaUrl.startsWith("https://") && mediaType in listOf("image", "video")) {
+            val isHttps = mediaUrl.startsWith("https://") && mediaType in listOf("image", "video")
+            val isInlineJpeg = mediaUrl.startsWith("data:image/jpeg;base64,") && mediaType == "image" && mediaUrl.length <= 450_000
+            if (isHttps) {
                 data["mediaUrl"] = mediaUrl.take(1200)
                 data["mediaType"] = mediaType
+            } else if (isInlineJpeg) {
+                data["mediaUrl"] = mediaUrl
+                data["mediaType"] = "image"
             }
             ref.set(data).await()
             Result.success(Unit)

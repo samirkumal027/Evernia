@@ -293,10 +293,10 @@ fun MusicStudioTool() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        IconButton(onClick = { MusicPlayerController.toggleShuffle() }, modifier = Modifier.testTag("music_shuffle_button")) {
+                        IconButton(onClick = { MusicPlayerController.toggleShuffle(context) }, modifier = Modifier.testTag("music_shuffle_button")) {
                             Icon(
                                 Icons.Filled.Shuffle,
-                                contentDescription = "Shuffle",
+                                contentDescription = if (playback.isShuffle) "Auto-shuffle ON" else "Auto-shuffle OFF",
                                 tint = if (playback.isShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
                             )
                         }

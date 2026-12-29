@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -373,16 +374,22 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 }
                             }
                         } else {
-                            AsyncImage(
-                                model = post.mediaUrl,
-                                contentDescription = post.title,
-                                contentScale = ContentScale.Crop,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(210.dp)
+                                    .heightIn(min = 160.dp, max = 260.dp)
                                     .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                                     .clickable { previewImageUrl = post.mediaUrl },
-                            )
+                            ) {
+                                AsyncImage(
+                                    model = com.example.data.FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
+                                    contentDescription = post.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                                )
+                            }
                         }
                     }
                     Text(post.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -441,7 +448,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                     appendLine(post.title)
                                     appendLine()
                                     appendLine(post.body)
-                                    if (post.mediaUrl.isNotBlank()) {
+                                    if (post.mediaUrl.startsWith("https://")) {
                                         appendLine()
                                         appendLine(post.mediaUrl)
                                     }
@@ -484,9 +491,6 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
             localAttachedUri = uri
             dialogError = null
         }
-        val isVideoSelected = remember(localAttachedUri) {
-            localAttachedUri?.let { context.contentResolver.getType(it)?.startsWith("video/") == true } == true
-        }
 
         AlertDialog(
             onDismissRequest = {
@@ -523,57 +527,44 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     )
                     if (target == null) {
                         OutlinedButton(
-                            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             enabled = !isUploadingMedia && !isSubmitting,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (localAttachedUri == null) "Attach Photo / Video" else "Change Photo / Video")
+                            Text(if (localAttachedUri == null) "Attach Photo" else "Change Photo")
                         }
                         localAttachedUri?.let { uri ->
-                            if (isVideoSelected) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth(),
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 120.dp, max = 200.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            ) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = "Selected photo preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                                )
+                                IconButton(
+                                    onClick = { localAttachedUri = null },
+                                    modifier = Modifier.align(Alignment.TopEnd),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(Icons.Filled.PlayCircle, contentDescription = "Video selected", tint = MaterialTheme.colorScheme.primary)
-                                        Text("Video selected", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                        IconButton(onClick = { localAttachedUri = null }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Remove video")
-                                        }
-                                    }
-                                }
-                            } else {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    AsyncImage(
-                                        model = uri,
-                                        contentDescription = "Local media preview",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp)),
-                                    )
-                                    IconButton(
-                                        onClick = { localAttachedUri = null },
-                                        modifier = Modifier.align(Alignment.TopEnd),
-                                    ) {
-                                        Icon(Icons.Filled.Close, contentDescription = "Remove media")
-                                    }
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove photo")
                                 }
                             }
                             if (isUploadingMedia) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                    Text("Uploading media to Firebase Storage…", style = MaterialTheme.typography.labelSmall)
+                                    Text("Saving photo…", style = MaterialTheme.typography.labelSmall)
                                 }
                             } else {
                                 Text(
-                                    "Photo/video uploads directly to Firebase Storage.",
+                                    "Photos save permanently for free in the Community feed.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -926,7 +917,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
             onDismissRequest = { previewImageUrl = null },
             text = {
                 AsyncImage(
-                    model = url,
+                    model = com.example.data.FirebaseMediaStorage.decodeMediaModel(url),
                     contentDescription = "Full photo preview",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

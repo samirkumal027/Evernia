@@ -172,14 +172,17 @@ object NetworkServices {
             val clean = query.trim()
             val cat = categoryFilter.lowercase().trim()
             val resultList: List<MarketProduct> = when (cat) {
-                "food" -> fetchFoodRecipes(clean)
+                "food" -> {
+                    val raw = fetchFoodRecipes(clean)
+                    if (shuffleRefresh || clean.isBlank()) raw.shuffled() else raw
+                }
                 "groceries" -> {
                     val raw = if (clean.isBlank()) {
                         fetchProductsList("https://dummyjson.com/products/category/groceries?limit=30")
                     } else {
                         fetchProductsList("https://dummyjson.com/products/search?q=${URLEncoder.encode(clean, "UTF-8")}&limit=30")
                     }
-                    if (shuffleRefresh) raw.shuffled() else raw
+                    if (shuffleRefresh || clean.isBlank()) raw.shuffled() else raw
                 }
                 "electronics" -> {
                     val raw = if (clean.isBlank()) {
@@ -217,7 +220,7 @@ object NetworkServices {
                         val pickCat = dynamicMarketCategories[marketCycleIndex]
                         val prodUrl = "https://dummyjson.com/products/category/${URLEncoder.encode(pickCat, "UTF-8")}?limit=12"
                         val groceries = runCatching { fetchProductsList("https://dummyjson.com/products/category/groceries?limit=8") }.getOrDefault(emptyList())
-                        val foods = runCatching { fetchFoodRecipes("").take(10) }.getOrDefault(emptyList())
+                        val foods = runCatching { fetchFoodRecipes("").shuffled().take(10) }.getOrDefault(emptyList())
                         val prods = runCatching { fetchProductsList(prodUrl) }.getOrDefault(emptyList())
                         (foods + groceries + prods).distinctBy { it.id }.shuffled()
                     } else {
@@ -225,7 +228,8 @@ object NetworkServices {
                             fetchProductsList("https://dummyjson.com/products/search?q=${URLEncoder.encode(clean, "UTF-8")}&limit=20")
                         }.getOrDefault(emptyList())
                         val foods = runCatching { fetchFoodRecipes(clean).take(12) }.getOrDefault(emptyList())
-                        (foods + prods).distinctBy { it.id }
+                        val combined = (foods + prods).distinctBy { it.id }
+                        if (shuffleRefresh) combined.shuffled() else combined
                     }
                 }
             }

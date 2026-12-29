@@ -54,8 +54,8 @@ data class MusicPlaybackState(
     val positionMs: Int = 0,
     val durationMs: Int = 1,
     val boostGainMb: Int = 600,
-    val isShuffle: Boolean = false,
-    val repeatMode: MusicRepeatMode = MusicRepeatMode.OFF,
+    val isShuffle: Boolean = true,
+    val repeatMode: MusicRepeatMode = MusicRepeatMode.ALL,
     val sleepMinutesSelected: Int = 0,
     val sleepRemainingSec: Int = 0,
     val volumeHint: String? = null,
@@ -67,6 +67,7 @@ object MusicPlayerController {
     private const val PREFS_NAME = "evernia_music_prefs"
     private const val KEY_BOOST_MB = "loudness_boost_mb"
     private const val KEY_FAVORITES = "favorite_tracks_json"
+    private const val KEY_SHUFFLE = "auto_shuffle_enabled"
 
     private val _state = MutableStateFlow(MusicPlaybackState())
     val state: StateFlow<MusicPlaybackState> = _state.asStateFlow()
@@ -78,9 +79,10 @@ object MusicPlayerController {
         if (initializedPrefs) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val boost = prefs.getInt(KEY_BOOST_MB, 600)
+        val shuffle = prefs.getBoolean(KEY_SHUFFLE, true)
         val favorites = loadFavorites(context)
         initializedPrefs = true
-        _state.update { it.copy(boostGainMb = boost, favoriteTracks = favorites) }
+        _state.update { it.copy(boostGainMb = boost, isShuffle = shuffle, favoriteTracks = favorites) }
     }
 
     internal fun updateState(transform: (MusicPlaybackState) -> MusicPlaybackState) {
@@ -138,8 +140,13 @@ object MusicPlayerController {
         }
     }
 
-    fun toggleShuffle() {
-        _state.update { it.copy(isShuffle = !it.isShuffle) }
+    fun toggleShuffle(context: Context? = null) {
+        val next = !_state.value.isShuffle
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putBoolean(KEY_SHUFFLE, next)
+            ?.apply()
+        _state.update { it.copy(isShuffle = next) }
     }
 
     fun cycleRepeatMode() {

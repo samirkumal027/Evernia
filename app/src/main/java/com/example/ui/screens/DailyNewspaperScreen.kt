@@ -68,6 +68,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.example.app.LocalIsCheckingNetwork
+import com.example.app.LocalIsOnline
+import com.example.app.LocalRetryNetwork
+import com.example.app.OfflineNoticeCard
 import com.example.data.DailyNewspaperScheduler
 import com.example.data.DailyNewspaperService
 import com.example.data.NewsArticle
@@ -88,6 +92,9 @@ fun DailyNewspaperScreen(
     onAskKumalToSummarize: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val isOnline = LocalIsOnline.current
+    val isCheckingNetwork = LocalIsCheckingNetwork.current
+    val onRetryNetwork = LocalRetryNetwork.current
     val scope = rememberCoroutineScope()
 
     var selectedCountry by remember {
@@ -123,13 +130,13 @@ fun DailyNewspaperScreen(
         }
     }
 
-    LaunchedEffect(selectedCountry.code) {
+    LaunchedEffect(selectedCountry.code, isOnline) {
         if (autoFetchEnabled) {
             DailyNewspaperScheduler.scheduleDaily4Am(context)
         }
         val cached = DailyNewspaperService.loadCachedEdition(context, selectedCountry.code)
         edition = cached
-        if (cached == null || cached.articles.isEmpty() || DailyNewspaperScheduler.shouldAutoRefresh(cached.fetchedAtMillis)) {
+        if (isOnline && (cached == null || cached.articles.isEmpty() || DailyNewspaperScheduler.shouldAutoRefresh(cached.fetchedAtMillis))) {
             fetchForCountry(selectedCountry)
         }
     }
@@ -332,16 +339,31 @@ fun DailyNewspaperScreen(
             }
         }
 
+        if (!isOnline) {
+            item(key = "news_offline_card") {
+                OfflineNoticeCard(
+                    featureName = "Daily Newspaper",
+                    isChecking = isCheckingNetwork,
+                    onRetry = {
+                        onRetryNetwork()
+                        fetchForCountry(selectedCountry)
+                    },
+                )
+            }
+        }
+
         errorMessage?.let { err ->
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(err, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                        OutlinedButton(onClick = { fetchForCountry(selectedCountry) }) { Text("Retry") }
+            if (isOnline) {
+                item {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(err, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            OutlinedButton(onClick = { fetchForCountry(selectedCountry) }) { Text("Retry") }
+                        }
                     }
                 }
             }

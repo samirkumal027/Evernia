@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
@@ -128,7 +129,7 @@ fun EverniaLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
         contentDescription = "EVERNIA WORLD Logo",
         placeholder = preview,
         error = preview,
-        contentScale = ContentScale.Crop,
+        contentScale = ContentScale.Fit,
         modifier = modifier
             .size(size)
             .clip(CircleShape),
@@ -143,7 +144,7 @@ fun KumalChatLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
         contentDescription = "Kumal Chat Logo",
         placeholder = preview,
         error = preview,
-        contentScale = ContentScale.Crop,
+        contentScale = ContentScale.Fit,
         modifier = modifier
             .size(size)
             .clip(CircleShape),

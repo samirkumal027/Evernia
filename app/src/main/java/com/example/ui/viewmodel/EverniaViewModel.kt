@@ -214,9 +214,11 @@ class EverniaViewModel(
     private var messagesJob: Job? = null
     private var lastUserPrompt: String = ""
 
-    fun selectConversation(convId: String?) {
+    fun selectConversation(convId: String?, resetAiState: Boolean = true) {
         _activeConvId.value = convId
-        _chatAiState.value = AiStreamState.Idle
+        if (resetAiState) {
+            _chatAiState.value = AiStreamState.Idle
+        }
         messagesJob?.cancel()
         if (convId == null || signedInUid.isNullOrBlank()) {
             _localMessages.value = emptyList()
@@ -239,34 +241,70 @@ class EverniaViewModel(
         selectConversation(null)
     }
 
-    fun sendChatMessage(text: String, image: Bitmap? = null) {
+    private fun formatAiErrorMessage(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        val causeChain = generateSequence<Throwable>(e) { it.cause }
+            .joinToString(" ") { "${it::class.java.simpleName}: ${it.message.orEmpty()}" }
+            .lowercase()
+        return when {
+            "unknownhost" in causeChain ||
+                "connectexception" in causeChain ||
+                "unable to resolve host" in causeChain ||
+                "no address associated" in causeChain ||
+                "failed to connect" in causeChain ||
+                "network is unreachable" in causeChain ||
+                "networkerror" in causeChain ->
+                "Offline — Could not reach AI server. Check Wi-Fi or mobile data and tap Retry."
+            "app check" in causeChain || "attestation" in causeChain || Regex("\\b403\\b").containsMatchIn(causeChain) ->
+                "App Check rejected this request ($raw). On a downloaded debug APK, tap 'Copy Debug Token' below and add it in Firebase Console → App Check → Apps → com.aistudio.everniaworld.kvrxmp → Manage debug tokens, or install a signed Release build."
+            "quota" in causeChain || "resource_exhausted" in causeChain || Regex("\\b429\\b").containsMatchIn(causeChain) ->
+                "AI service is temporarily busy (rate limit). Please retry in a few seconds. ($raw)"
+            else -> raw
+        }
+    }
+
+    fun sendChatMessage(
+        text: String,
+        image: Bitmap? = null,
+        appendUserMessage: Boolean = true,
+    ) {
         val clean = text.trim()
         if (clean.isBlank() && image == null) return
         lastUserPrompt = clean.ifBlank { "Please describe and analyze this image." }
         val userEntry = ChatMessage(role = "user", text = lastUserPrompt, hasImage = image != null)
 
         val currentHistory = _localMessages.value.map { it.role to it.text }
-        if (signedInUid.isNullOrBlank()) {
+        val initialConvId = _activeConvId.value
+        val showLocallyFirst = signedInUid.isNullOrBlank() || initialConvId == null
+        if (appendUserMessage && showLocallyFirst) {
             _localMessages.value = _localMessages.value + userEntry
         }
 
         viewModelScope.launch {
             _chatAiState.value = AiStreamState.Loading
-            var convId = _activeConvId.value
-            if (!signedInUid.isNullOrBlank()) {
-                if (convId == null) {
-                    val created = repository.createConversation(
-                        title = lastUserPrompt.take(48),
-                        departmentTag = "Kumal AI",
-                    )
-                    created.onSuccess { id ->
-                        convId = id
-                        _activeConvId.value = id
-                        selectConversation(id)
+            var convId = initialConvId
+            if (appendUserMessage && !signedInUid.isNullOrBlank()) {
+                try {
+                    if (convId == null) {
+                        val created = repository.createConversation(
+                            title = lastUserPrompt.take(48),
+                            departmentTag = "Kumal AI",
+                        )
+                        created.onSuccess { id ->
+                            convId = id
+                            _activeConvId.value = id
+                            selectConversation(id, resetAiState = false)
+                        }.onFailure { err ->
+                            Log.w(TAG, "Firestore createConversation failed; continuing locally", err)
+                        }
                     }
-                }
-                convId?.let { id ->
-                    repository.appendMessage(id, "user", lastUserPrompt, image != null)
+                    convId?.let { id ->
+                        repository.appendMessage(id, "user", lastUserPrompt, image != null)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Firestore chat sync failed; continuing AI request", e)
                 }
             }
 
@@ -281,28 +319,31 @@ class EverniaViewModel(
                 )
                 if (fullReply.isNotBlank()) {
                     _chatAiState.value = AiStreamState.Idle
-                    if (signedInUid.isNullOrBlank()) {
+                    if (signedInUid.isNullOrBlank() || convId == null) {
                         _localMessages.value = _localMessages.value + ChatMessage(role = "model", text = fullReply)
-                    } else if (convId != null) {
-                        repository.appendMessage(convId!!, "model", fullReply, false)
+                    } else {
+                        val appendRes = repository.appendMessage(convId!!, "model", fullReply, false)
+                        if (appendRes.isFailure) {
+                            _localMessages.value = _localMessages.value + ChatMessage(role = "model", text = fullReply)
+                        }
                     }
                 } else {
                     _chatAiState.value = AiStreamState.Error("Kumal Chat returned an empty response. Please try again.")
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Kumal Chat timed out", e)
-                _chatAiState.value = AiStreamState.Error("Response timed out. Please try again.")
+                _chatAiState.value = AiStreamState.Error("Response timed out. Check your internet connection and tap Retry.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Kumal Chat failed", e)
-                _chatAiState.value = AiStreamState.Error(e.localizedMessage ?: "Kumal Chat could not respond right now.")
+                _chatAiState.value = AiStreamState.Error(formatAiErrorMessage(e, "Kumal Chat could not respond right now."))
             }
         }
     }
 
     fun regenerateLastChat() {
-        if (lastUserPrompt.isNotBlank()) sendChatMessage(lastUserPrompt)
+        if (lastUserPrompt.isNotBlank()) sendChatMessage(lastUserPrompt, appendUserMessage = false)
     }
 
     // --- In-Chat AI Image Generation (gemini-nano-banana-2.1) ---
@@ -330,28 +371,35 @@ class EverniaViewModel(
         val userLabel = if (referenceImage != null) "Edit image: $effectivePrompt" else "Generate image: $effectivePrompt"
         val userEntry = ChatMessage(role = "user", text = userLabel, hasImage = referenceImage != null)
 
-        if (signedInUid.isNullOrBlank()) {
+        val initialConvId = _activeConvId.value
+        if (signedInUid.isNullOrBlank() || initialConvId == null) {
             _localMessages.value = _localMessages.value + userEntry
         }
 
         viewModelScope.launch {
             _chatImageLoading.value = true
             _chatImageError.value = null
-            var convId = _activeConvId.value
+            var convId = initialConvId
             if (!signedInUid.isNullOrBlank()) {
-                if (convId == null) {
-                    val created = repository.createConversation(
-                        title = userLabel.take(48),
-                        departmentTag = "Kumal AI",
-                    )
-                    created.onSuccess { id ->
-                        convId = id
-                        _activeConvId.value = id
-                        selectConversation(id)
+                try {
+                    if (convId == null) {
+                        val created = repository.createConversation(
+                            title = userLabel.take(48),
+                            departmentTag = "Kumal AI",
+                        )
+                        created.onSuccess { id ->
+                            convId = id
+                            _activeConvId.value = id
+                            selectConversation(id)
+                        }
                     }
-                }
-                convId?.let { id ->
-                    repository.appendMessage(id, "user", userLabel, referenceImage != null)
+                    convId?.let { id ->
+                        repository.appendMessage(id, "user", userLabel, referenceImage != null)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Firestore image chat sync failed; continuing AI generation", e)
                 }
             }
 
@@ -361,15 +409,23 @@ class EverniaViewModel(
                     val imgTag = "img_${System.currentTimeMillis()}"
                     _chatGeneratedImages.value = _chatGeneratedImages.value + (imgTag to bitmap)
                     val markerText = "[[EVERNIA_IMG:$imgTag]] $effectivePrompt"
-                    if (signedInUid.isNullOrBlank()) {
+                    if (signedInUid.isNullOrBlank() || convId == null) {
                         _localMessages.value = _localMessages.value + ChatMessage(
                             id = imgTag,
                             role = "model",
                             text = markerText,
                             hasImage = true,
                         )
-                    } else if (convId != null) {
-                        repository.appendMessage(convId!!, "model", markerText, true)
+                    } else {
+                        val appendRes = repository.appendMessage(convId!!, "model", markerText, true)
+                        if (appendRes.isFailure) {
+                            _localMessages.value = _localMessages.value + ChatMessage(
+                                id = imgTag,
+                                role = "model",
+                                text = markerText,
+                                hasImage = true,
+                            )
+                        }
                     }
                 } else {
                     _chatImageError.value = "No image was returned by the model. Please try a different prompt."
@@ -380,7 +436,7 @@ class EverniaViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "In-chat AI image generation failed", e)
-                _chatImageError.value = e.localizedMessage ?: "AI image generation failed. Check quota or billing plan."
+                _chatImageError.value = formatAiErrorMessage(e, "AI image generation failed. Check quota or billing plan.")
             } finally {
                 _chatImageLoading.value = false
             }
@@ -433,7 +489,7 @@ class EverniaViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Tool AI failed", e)
-                _toolAiState.value = AiStreamState.Error(e.localizedMessage ?: "AI service error.")
+                _toolAiState.value = AiStreamState.Error(formatAiErrorMessage(e, "AI service error."))
             }
         }
     }

@@ -31,6 +31,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -46,7 +47,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-const val AUTHORIZED_ADMIN_EMAIL = "samirkumal027@gmail.com"
+val AUTHORIZED_ADMIN_EMAILS = setOf(
+    "samirkumal027@gmail.com",
+    "ffelexor@gmail.com",
+)
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -55,7 +59,8 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 fun isAuthorizedAdmin(email: String?, isEmailVerified: Boolean): Boolean {
-    return isEmailVerified && email.equals(AUTHORIZED_ADMIN_EMAIL, ignoreCase = true)
+    val clean = email?.trim()?.lowercase().orEmpty()
+    return isEmailVerified && clean in AUTHORIZED_ADMIN_EMAILS
 }
 
 fun attemptAutoSignIn(
@@ -98,6 +103,8 @@ fun attemptAutoSignIn(
             } else {
                 onUnauthenticated()
             }
+        } catch (_: NoCredentialException) {
+            onUnauthenticated()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -139,6 +146,8 @@ fun onGoogleSignInClicked(
             } else {
                 onAuthError("Unexpected credential type returned.")
             }
+        } catch (_: NoCredentialException) {
+            onAuthError("No Google account found on this device. Add a Google account in Settings or continue as Guest.")
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()

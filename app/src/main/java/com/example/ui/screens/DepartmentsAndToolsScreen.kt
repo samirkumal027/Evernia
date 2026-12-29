@@ -56,6 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.app.EverniaStrings
+import com.example.app.LocalIsCheckingNetwork
+import com.example.app.LocalIsOnline
+import com.example.app.LocalRetryNetwork
+import com.example.app.OfflineNoticeCard
 import com.example.data.DepartmentInfo
 import com.example.data.EverniaCatalog
 import com.example.data.ToolInfo
@@ -588,6 +592,36 @@ fun ToolRunnerScreen(
         }
 
         val mode = tool.mode
+        val isOnline = LocalIsOnline.current
+        val isCheckingNetwork = LocalIsCheckingNetwork.current
+        val onRetryNetwork = LocalRetryNetwork.current
+        val requiresInternetBanner = mode in setOf(
+            "currency",
+            "weather",
+            "quiz",
+            "flashcards",
+            "translator",
+            "essay_studio",
+            "ai_image_gen",
+            "poster_studio",
+            "poster_studio:business",
+            "market",
+            "community",
+            "chat",
+        ) || mode.startsWith("ai_prompt:") ||
+            mode.startsWith("custom_ai:") ||
+            mode.startsWith("custom_url:") ||
+            mode.startsWith("discover")
+
+        if (!isOnline && requiresInternetBanner) {
+            OfflineNoticeCard(
+                featureName = tool.name,
+                isChecking = isCheckingNetwork,
+                onRetry = onRetryNetwork,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
         when {
             mode == "clock_alarm" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { ClockAlarmTool() }
             mode == "music_studio" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { MusicStudioTool() }

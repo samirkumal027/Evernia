@@ -83,6 +83,7 @@ object MusicCatalogService {
     suspend fun loadTrendingFullMusic(limit: Int = 25): Result<List<MusicTrack>> =
         withContext(Dispatchers.IO) {
             fetchAcrossAudiusHosts("/v1/tracks/trending?app_name=EverniaWorld&time=week", limit)
+                .map { it.shuffled() }
         }
 
     /**

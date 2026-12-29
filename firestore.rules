@@ -33,13 +33,13 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
-    // Single authorized administrator (verified email strictly required)
+    // Authorized administrators (verified email strictly required)
     function isAdmin() {
       return isSignedIn() && (
         (
           'email' in request.auth.token &&
           'email_verified' in request.auth.token &&
-          request.auth.token.email == 'samirkumal027@gmail.com' &&
+          request.auth.token.email in ['samirkumal027@gmail.com', 'ffelexor@gmail.com'] &&
           request.auth.token.email_verified == true
         ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
@@ -158,7 +158,11 @@ service cloud.firestore {
         data.body is string && data.body.size() >= 1 && data.body.size() <= 4000 &&
         data.status in ['approved', 'hidden'] &&
         data.reportCount is int && data.reportCount >= 0 && data.reportCount <= 100000 &&
-        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1200 && (data.mediaUrl == '' || data.mediaUrl.matches('^https://.*')))) &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && (
+          data.mediaUrl == '' ||
+          (data.mediaUrl.size() <= 1200 && data.mediaUrl.matches('^https://.*')) ||
+          (data.mediaUrl.size() <= 450000 && data.mediaUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+        ))) &&
         (!('mediaType' in data) || data.mediaType in ['', 'image', 'video']) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);

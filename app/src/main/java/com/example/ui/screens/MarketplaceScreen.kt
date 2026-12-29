@@ -137,8 +137,10 @@ fun MarketplaceScreen(
     val isUploading by viewModel.isUploadingMedia.collectAsStateWithLifecycle()
     val postsState by viewModel.communityPostsState.collectAsStateWithLifecycle()
     val allPosts = (postsState as? UiState.Success<List<CommunityPost>>)?.data.orEmpty()
-    val marketListings = remember(allPosts) {
+    var localShuffleSeed by remember { mutableIntStateOf(kotlin.random.Random.nextInt()) }
+    val marketListings = remember(allPosts, localShuffleSeed) {
         allPosts.filter { it.topic.equals("Market", ignoreCase = true) }
+            .shuffled(kotlin.random.Random(localShuffleSeed))
     }
 
     var query by remember { mutableStateOf("") }
@@ -348,7 +350,7 @@ fun MarketplaceScreen(
                 selected = activeTab == 0,
                 onClick = {
                     activeTab = 0
-                    viewModel.searchMarketProducts(query, shuffleRefresh = false, categoryFilter = selectedCategory)
+                    viewModel.searchMarketProducts(query, shuffleRefresh = query.isBlank(), categoryFilter = selectedCategory)
                 },
                 text = { Text("Shop", maxLines = 1) },
                 icon = { Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -358,7 +360,7 @@ fun MarketplaceScreen(
                 selected = activeTab == 1,
                 onClick = {
                     activeTab = 1
-                    viewModel.searchMarketProducts(query, shuffleRefresh = false, categoryFilter = "food")
+                    viewModel.searchMarketProducts(query, shuffleRefresh = query.isBlank(), categoryFilter = "food")
                 },
                 text = { Text("Food", maxLines = 1) },
                 icon = { Icon(Icons.Filled.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -384,8 +386,12 @@ fun MarketplaceScreen(
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = {
-                val cat = if (activeTab == 1) "food" else selectedCategory
-                viewModel.searchMarketProducts(query, shuffleRefresh = true, categoryFilter = cat)
+                if (activeTab == 3) {
+                    localShuffleSeed = kotlin.random.Random.nextInt()
+                } else {
+                    val cat = if (activeTab == 1) "food" else selectedCategory
+                    viewModel.searchMarketProducts(query, shuffleRefresh = true, categoryFilter = cat)
+                }
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
@@ -408,7 +414,7 @@ fun MarketplaceScreen(
                                         selected = selectedCategory == catKey,
                                         onClick = {
                                             selectedCategory = catKey
-                                            viewModel.searchMarketProducts(query, shuffleRefresh = false, categoryFilter = catKey)
+                                            viewModel.searchMarketProducts(query, shuffleRefresh = true, categoryFilter = catKey)
                                         },
                                         label = { Text(catLabel, maxLines = 1) },
                                         modifier = Modifier.testTag("market_cat_$catKey"),
@@ -770,12 +776,12 @@ fun MarketplaceScreen(
                                                 }
                                             } else {
                                                 AsyncImage(
-                                                    model = post.mediaUrl,
+                                                    model = com.example.data.FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
                                                     contentDescription = post.title,
-                                                    contentScale = ContentScale.Crop,
+                                                    contentScale = ContentScale.Fit,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(180.dp)
+                                                        .heightIn(min = 140.dp, max = 220.dp)
                                                         .clip(RoundedCornerShape(12.dp)),
                                                 )
                                             }
@@ -980,10 +986,6 @@ fun MarketplaceScreen(
             sellError = null
         }
 
-        val isSelectedVideo = remember(mediaUri) {
-            mediaUri?.let { context.contentResolver.getType(it)?.startsWith("video/") == true } == true
-        }
-
         AlertDialog(
             onDismissRequest = { if (!isUploading) showSellDialog = false },
             title = { Text(strings.postForSale) },
@@ -1005,43 +1007,26 @@ fun MarketplaceScreen(
                         OutlinedTextField(details, { details = it.take(800); sellError = null }, label = { Text("Description & Specs") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(contact, { contact = it.take(100) }, label = { Text("Contact / Location (${selectedCountry.name})") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(
-                            onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                            onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             enabled = !isUploading,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (mediaUri == null) "Attach Photo / Video" else "Change Media")
+                            Text(if (mediaUri == null) "Attach Photo" else "Change Photo")
                         }
                         mediaUri?.let { uri ->
-                            if (isSelectedVideo) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(Icons.Filled.PlayCircle, contentDescription = "Video selected", tint = MaterialTheme.colorScheme.primary)
-                                        Text("Video attached", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            } else {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = "Listing media preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)),
-                                )
-                            }
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = "Listing photo preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)),
+                            )
                         }
                         if (isUploading) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                Text("Uploading media…", style = MaterialTheme.typography.labelSmall)
+                                Text("Saving photo…", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         sellError?.let { err ->

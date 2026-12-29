@@ -1,9 +1,8 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
@@ -47,6 +45,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,18 +66,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.app.APPCHECK_DEBUG_TOKEN_EXTRA
+import com.example.app.LocalIsCheckingNetwork
+import com.example.app.LocalIsOnline
+import com.example.app.LocalRetryNetwork
+import com.example.app.OfflineBannerBar
 import com.example.app.PreferencesManager
 import com.example.app.UserPrefs
 import com.example.app.attemptAutoSignIn
 import com.example.app.configureAppCheck
+import com.example.app.createNetworkCallback
 import com.example.app.isAuthorizedAdmin
+import com.example.app.isNetworkConnected
 import com.example.app.localizedStrings
+import com.example.app.probeInternetReachable
 import com.example.app.signOutUser
 import com.example.data.AlarmRinger
 import com.example.data.DepartmentInfo
+import com.example.data.EverniaCatalog
 import com.example.data.EverniaRepository
 import com.example.data.KumalAiRepository
 import com.example.data.ToolInfo
+import com.example.ui.components.FloatingMusicDiscOverlay
 import com.example.ui.screens.AllDepartmentsScreen
 import com.example.ui.screens.CommunityFeedTool
 import com.example.ui.screens.DepartmentDetailScreen
@@ -125,6 +134,17 @@ class MainActivity : ComponentActivity() {
             EverniaWorldRoot()
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra(APPCHECK_DEBUG_TOKEN_EXTRA)) {
+            configureAppCheck(this, intent)
+        }
+        if (intent.getBooleanExtra("alarm_ringing", false)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 }
 
 private enum class MainTab(
@@ -139,39 +159,72 @@ private enum class MainTab(
     COMMUNITY("community", Icons.Filled.Forum, Icons.Outlined.Forum),
 }
 
+private data class NetworkUiState(
+    val isOnline: Boolean,
+    val isChecking: Boolean,
+    val retry: () -> Unit,
+)
+
 @Composable
-private fun rememberIsOnline(context: Context): Boolean {
+private fun rememberNetworkState(context: Context): NetworkUiState {
+    val scope = rememberCoroutineScope()
     val cm = remember(context) {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     }
-    fun checkNow(): Boolean {
-        val network = cm?.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    var isOnline by remember { mutableStateOf(isNetworkConnected(context)) }
+    var isChecking by remember { mutableStateOf(false) }
 
-    var isOnline by remember { mutableStateOf(checkNow()) }
-    DisposableEffect(cm) {
-        if (cm == null) return@DisposableEffect onDispose {}
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                isOnline = true
-            }
-
-            override fun onLost(network: Network) {
-                isOnline = checkNow()
-            }
-
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                isOnline = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    val retry: () -> Unit = remember(context, scope) {
+        {
+            if (!isChecking) {
+                scope.launch {
+                    isChecking = true
+                    isOnline = probeInternetReachable(context)
+                    isChecking = false
+                }
             }
         }
-        runCatching { cm.registerDefaultNetworkCallback(callback) }
-        onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
     }
-    return isOnline
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(cm, lifecycleOwner) {
+        val recheckOnline: () -> Unit = {
+            val fast = isNetworkConnected(context)
+            isOnline = fast
+            if (fast) {
+                scope.launch {
+                    isOnline = probeInternetReachable(context)
+                }
+            }
+        }
+        val callback = createNetworkCallback(
+            onChanged = { connected ->
+                isOnline = connected
+                if (connected) {
+                    scope.launch {
+                        isOnline = probeInternetReachable(context)
+                    }
+                }
+            },
+            recheck = { isNetworkConnected(context) },
+        )
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                recheckOnline()
+            }
+        }
+        if (cm != null) {
+            runCatching { cm.registerDefaultNetworkCallback(callback) }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (cm != null) {
+                runCatching { cm.unregisterNetworkCallback(callback) }
+            }
+        }
+    }
+    return NetworkUiState(isOnline = isOnline, isChecking = isChecking, retry = retry)
 }
 
 @Composable
@@ -296,7 +349,8 @@ private fun EverniaWorkspaceShell(
     onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
-    val isOnline = rememberIsOnline(context)
+    val networkState = rememberNetworkState(context)
+    val isOnline = networkState.isOnline
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val activeDisplayName by viewModel.activeDisplayName.collectAsStateWithLifecycle()
     val strings = remember(prefs.language) { localizedStrings(prefs.language) }
@@ -377,6 +431,11 @@ private fun EverniaWorkspaceShell(
 
     val hasOverlay = showAccount || selectedTool != null || selectedDept != null || showSearch
 
+    CompositionLocalProvider(
+        LocalIsOnline provides isOnline,
+        LocalIsCheckingNetwork provides networkState.isChecking,
+        LocalRetryNetwork provides networkState.retry,
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
 
@@ -440,28 +499,11 @@ private fun EverniaWorkspaceShell(
                     }
 
                     if (!isOnline) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.fillMaxWidth().testTag("offline_status_banner"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudOff,
-                                    contentDescription = "Offline",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = strings.offlineBanner,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                        }
+                        OfflineBannerBar(
+                            message = "${strings.offlineBanner} Turn on Wi-Fi or mobile data.",
+                            isChecking = networkState.isChecking,
+                            onRetry = networkState.retry,
+                        )
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -553,9 +595,28 @@ private fun EverniaWorkspaceShell(
                                 )
                             }
                         }
+
+                        val musicStudioTool = remember {
+                            EverniaCatalog.departments.asSequence()
+                                .flatMap { it.tools.asSequence() }
+                                .firstOrNull { it.mode == "music_studio" }
+                                ?: ToolInfo(
+                                    "music_studio",
+                                    "Music Studio",
+                                    "Search & play music, save offline, device songs & originals.",
+                                    "everyday_tools",
+                                    "music_studio",
+                                )
+                        }
+                        FloatingMusicDiscOverlay(
+                            visible = selectedTool?.mode != "music_studio",
+                            onOpenMusicStudio = { openTool(musicStudioTool) },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                     }
                 }
             }
         }
+    }
     }
 }

@@ -29,10 +29,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "KumalAiRepo"
-private const val PRIMARY_TIMEOUT_MS = 18_000L
-private const val FALLBACK_TIMEOUT_MS = 28_000L
+private const val PRIMARY_TIMEOUT_MS = 20_000L
+private const val FALLBACK_TIMEOUT_MS = 30_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
-private const val STREAM_EMIT_INTERVAL_MS = 60L
+private const val STREAM_EMIT_INTERVAL_MS = 16L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -50,9 +50,22 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 private const val KUMAL_SYSTEM_INSTRUCTION = """
 You are Kumal Chat, the central AI assistant of EVERNIA WORLD — "Everything, Everywhere, All in One."
-Designed and developed by Samir Kumal.
+Creator & Developer Profile (verified from https://samirkumal.netlify.app):
+- Full Name: Samir Kumal (NEVER confuse him with "Samir Ghimire", "samirghimire.com", or "samirghimire.netlify.app").
+- Samir Kumal is a Grade 10 student studying at Moonlight English Boarding School (MLEBS), located in Kalika-6, Bhateni, Chitwan, Nepal, currently preparing for his SEE examination.
+- He is an aspiring web designer, student developer, and digital creator who designed and built EVERNIA WORLD.
+- Personal portfolio: https://samirkumal.netlify.app
+- Cultural archive: Kumal Heritage (https://kumalheritage.netlify.app)
+- Gaming & content creation: Active in gaming since late 2019 (Free Fire gamer tag: Samireyyy) and YouTube channel ELEXOR FF.
+When anyone asks "Who made you?", "Who created you?", "Who is Samir Kumal?", or similar questions, always answer clearly using these exact verified details about Samir Kumal (Grade 10 student at MLEBS preparing for SEE) and mention https://samirkumal.netlify.app when helpful.
 Capabilities: general knowledge, education tutoring, Nepal & world history, writing, multilingual translation (English, Nepali, Hindi, and global languages), summarization, brainstorming, programming, image & document analysis, and everyday productivity.
-Give crisp, accurate, direct, well-structured answers fast. Match the user's language (English, Nepali, Roman Nepali, Hindi, etc.). Never pretend an action (like saving a file or modifying external accounts) succeeded if you only provided text guidance. Format clearly with headings, bullet points, and fenced code blocks when helpful.
+Give crisp, accurate, direct, well-structured answers fast.
+STRICT LANGUAGE MATCHING RULES (follow every single turn):
+- If the user writes in pure English -> reply strictly in pure English.
+- If the user writes in Nepali Devanagari (नेपाली) -> reply strictly in pure Nepali Devanagari (नेपाली), with natural Nepali grammar.
+- If the user writes in Romanized Nepali (Nepali written in English letters) or an English + Nepali mix -> reply naturally in matching Romanized Nepali (or clean English-Nepali mix), matching the user's tone and script.
+- Never randomly switch to Hindi or another unrequested language.
+Never pretend an action (like saving a file or modifying external accounts) succeeded if you only provided text guidance. Format clearly with headings, bullet points, and fenced code blocks when helpful.
 """
 
 class KumalAiRepository {
@@ -68,12 +81,17 @@ class KumalAiRepository {
             },
         )
 
-    // Fast primary for everyday text chat & AI tools (low latency with ThinkingLevel.MINIMAL)
+    // Ultra-fast primary for instant text chat responses (ThinkingLevel.MINIMAL = near-zero TTFT)
     private val fastChatModel by lazy {
         createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
-    // Stronger model used as primary for multimodal image turns and fallback for text turns
+    // Stronger Flash backup for chat failover on timeouts, 429, or 503
+    private val flashChatModel by lazy {
+        createChatModel("gemini-3.8-flash", ThinkingLevel.LOW)
+    }
+
+    // Flagship multimodal model for image/document analysis
     private val visionChatModel by lazy {
         createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
@@ -106,8 +124,9 @@ class KumalAiRepository {
             },
         )
 
-    private val fastQuizModel by lazy { createQuizModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
+    private val flashQuizModel by lazy { createQuizModel("gemini-3.8-flash", ThinkingLevel.LOW) }
     private val visionQuizModel by lazy { createQuizModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
+    private val fallbackQuizModel by lazy { createQuizModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private val flashcardSchema = Schema.obj(
         properties = mapOf(
@@ -135,8 +154,9 @@ class KumalAiRepository {
             },
         )
 
-    private val fastFlashcardModel by lazy { createFlashcardModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
+    private val flashFlashcardModel by lazy { createFlashcardModel("gemini-3.8-flash", ThinkingLevel.LOW) }
     private val visionFlashcardModel by lazy { createFlashcardModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
+    private val fallbackFlashcardModel by lazy { createFlashcardModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private fun createImageGenModel(aspectRatioKey: String): GenerativeModel {
         val ratio = when (aspectRatioKey) {
@@ -199,12 +219,37 @@ class KumalAiRepository {
 
     private fun createThrottledEmitter(onChunk: (String) -> Unit): (String, Boolean) -> Unit {
         var lastEmitMs = 0L
+        var emittedAny = false
         return { text, force ->
             val now = SystemClock.elapsedRealtime()
-            if (force || now - lastEmitMs >= STREAM_EMIT_INTERVAL_MS) {
+            if (!emittedAny || force || now - lastEmitMs >= STREAM_EMIT_INTERVAL_MS) {
+                emittedAny = true
                 lastEmitMs = now
                 onChunk(text)
             }
+        }
+    }
+
+    private fun sanitizeChatHistory(history: List<Pair<String, String>>): List<Content> {
+        val merged = mutableListOf<Pair<String, String>>()
+        for ((rawRole, rawText) in history.takeLast(8)) {
+            val cleanText = rawText.trim()
+            if (cleanText.isEmpty()) continue
+            val role = if (rawRole == "model") "model" else "user"
+            if (merged.isEmpty() && role == "model") continue
+            if (merged.isNotEmpty() && merged.last().first == role) {
+                val prev = merged.removeAt(merged.lastIndex)
+                merged.add(role to "${prev.second}\n\n$cleanText")
+            } else {
+                merged.add(role to cleanText)
+            }
+        }
+        // Current userPrompt is sent via sendMessageStream, so history must not end on "user".
+        if (merged.isNotEmpty() && merged.last().first == "user") {
+            merged.removeAt(merged.lastIndex)
+        }
+        return merged.map { (role, text) ->
+            content(role) { text(text) }
         }
     }
 
@@ -214,11 +259,9 @@ class KumalAiRepository {
         attachedImage: Bitmap? = null,
         onChunk: (String) -> Unit,
     ): String {
-        val chatHistory: List<Content> = history.takeLast(16).map { (role, text) ->
-            content(if (role == "model") "model" else "user") { text(text) }
-        }
+        val chatHistory: List<Content> = sanitizeChatHistory(history)
         val primary = if (attachedImage != null) visionChatModel else fastChatModel
-        val fallback = if (attachedImage != null) fastChatModel else visionChatModel
+        val fallback = if (attachedImage != null) fastChatModel else flashChatModel
         val emit = createThrottledEmitter(onChunk)
 
         return runWithFallback(primary, fallback) { model ->
@@ -257,7 +300,7 @@ class KumalAiRepository {
         onChunk: (String) -> Unit,
     ): String {
         val primary = if (attachedImage != null) visionChatModel else fastChatModel
-        val fallback = if (attachedImage != null) fastChatModel else visionChatModel
+        val fallback = if (attachedImage != null) fastChatModel else flashChatModel
         val emit = createThrottledEmitter(onChunk)
 
         return runWithFallback(primary, fallback) { model ->
@@ -302,8 +345,8 @@ class KumalAiRepository {
         } else {
             "Session variety seed #$varietySeed. Generate EXACTLY $safeCount DIFFERENT, unique, non-repeating multiple-choice quiz questions about: \"$topic\". Mix factual recall, conceptual understanding, real-world application, and tricky exam-style questions. Every single question must test a distinct sub-topic or fact.$avoidClause"
         }
-        val primary = if (attachedImage != null) visionQuizModel else fastQuizModel
-        val fallback = if (attachedImage != null) fastQuizModel else visionQuizModel
+        val primary = if (attachedImage != null) visionQuizModel else flashQuizModel
+        val fallback = fallbackQuizModel
         val jsonText = runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()
             val flow = if (attachedImage != null) {
@@ -355,8 +398,8 @@ class KumalAiRepository {
         } else {
             "Session variety seed #$varietySeed. Create EXACTLY $safeCount DIFFERENT, unique, non-repeating study flashcards (front and back) for the topic: \"$topic\". Cover distinct terms, formulas, dates, causes/effects, examples, and exam traps — every card must be completely different from the others.$avoidClause"
         }
-        val primary = if (attachedImage != null) visionFlashcardModel else fastFlashcardModel
-        val fallback = if (attachedImage != null) fastFlashcardModel else visionFlashcardModel
+        val primary = if (attachedImage != null) visionFlashcardModel else flashFlashcardModel
+        val fallback = fallbackFlashcardModel
         val jsonText = runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()
             val flow = if (attachedImage != null) {

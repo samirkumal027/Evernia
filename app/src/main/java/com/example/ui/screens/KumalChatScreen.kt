@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
@@ -45,12 +46,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -120,6 +123,7 @@ fun KumalChatScreen(
     val scope = rememberCoroutineScope()
     val messages by viewModel.localMessages.collectAsStateWithLifecycle()
     val aiState by viewModel.chatAiState.collectAsStateWithLifecycle()
+    val deepMode by viewModel.chatDeepMode.collectAsStateWithLifecycle()
     val lastPrompt by viewModel.lastChatPrompt.collectAsStateWithLifecycle()
     val isFetchingWeb by viewModel.isFetchingWebSummary.collectAsStateWithLifecycle()
     val convState by viewModel.conversationsState.collectAsStateWithLifecycle()
@@ -231,13 +235,36 @@ fun KumalChatScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (isGuest) "Session mode • Sign in to save history" else "EVERNIA WORLD Central AI",
+                        text = when {
+                            deepMode -> "Deep Thinking • Exam & Pro AI"
+                            isGuest -> "Smart AI • Sign in to save chats"
+                            else -> "Smart AI • Tables & Diagrams"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (deepMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                FilterChip(
+                    selected = deepMode,
+                    onClick = { viewModel.setChatDeepMode(!deepMode) },
+                    label = {
+                        Text(
+                            text = if (deepMode) "Deep" else "Smart",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (deepMode) Icons.Filled.Psychology else Icons.Filled.AutoAwesome,
+                            contentDescription = "Toggle Deep Thinking mode",
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier.testTag("chat_deep_mode_chip"),
+                )
                 IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.testTag("chat_history_button")) {
                     Icon(Icons.Filled.History, contentDescription = "Conversation history")
                 }

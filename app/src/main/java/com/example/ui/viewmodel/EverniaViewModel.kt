@@ -300,6 +300,13 @@ class EverniaViewModel(
         }
     }
 
+    private val _chatDeepMode = MutableStateFlow(false)
+    val chatDeepMode: StateFlow<Boolean> = _chatDeepMode.asStateFlow()
+
+    fun setChatDeepMode(enabled: Boolean) {
+        _chatDeepMode.value = enabled
+    }
+
     fun sendChatMessage(
         text: String,
         image: Bitmap? = null,
@@ -351,6 +358,7 @@ class EverniaViewModel(
                     history = currentHistory,
                     userPrompt = lastUserPrompt,
                     attachedImage = image,
+                    deepMode = _chatDeepMode.value,
                     onChunk = { partial ->
                         _chatAiState.value = AiStreamState.Streaming(partial)
                     },

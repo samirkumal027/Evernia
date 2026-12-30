@@ -219,11 +219,15 @@ fun FormattedMessageText(
                 val lines = part.lines()
                 val firstLine = lines.firstOrNull()?.trim().orEmpty()
                 val hasLangTag = firstLine.matches(Regex("^[a-zA-Z0-9_+\\-#]{1,20}$"))
+                val langKey = if (hasLangTag) firstLine.lowercase(java.util.Locale.US) else "code"
                 val langLabel = if (hasLangTag) firstLine.uppercase(java.util.Locale.US) else "CODE"
                 val codeBody = (if (hasLangTag) lines.drop(1).joinToString("\n") else part).trim('\n', '\r')
-                var copied by androidx.compose.runtime.remember(codeBody) {
-                    androidx.compose.runtime.mutableStateOf(false)
-                }
+                if (langKey == "diagram" && codeBody.isNotBlank()) {
+                    VisualDiagramCard(body = codeBody)
+                } else {
+                    var copied by androidx.compose.runtime.remember(codeBody) {
+                        androidx.compose.runtime.mutableStateOf(false)
+                    }
 
                 // Reset "Copied" badge after 2 seconds
                 androidx.compose.runtime.LaunchedEffect(copied) {
@@ -304,6 +308,7 @@ fun FormattedMessageText(
                         }
                     }
                 }
+                }
             } else {
                 val cleanBlock = part.trim()
                 if (cleanBlock.isNotEmpty()) {
@@ -317,9 +322,26 @@ fun FormattedMessageText(
 private sealed interface ProseBlock {
     data class TextLine(val text: String) : ProseBlock
     data class DisplayMath(val latex: String) : ProseBlock
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : ProseBlock
     data object Divider : ProseBlock
     data object Blank : ProseBlock
 }
+
+private fun isTableRowLine(line: String): Boolean {
+    val t = line.trim()
+    return t.contains('|') && t.removePrefix("|").removeSuffix("|").contains('|')
+}
+
+private fun isTableSeparatorLine(line: String): Boolean {
+    val t = line.trim().removePrefix("|").removeSuffix("|")
+    val parts = t.split('|').map { it.trim() }
+    return parts.size >= 2 && parts.all { cell ->
+        cell.isNotEmpty() && cell.matches(Regex("^:?-{2,}:?$"))
+    }
+}
+
+private fun parseTableCells(line: String): List<String> =
+    line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
 
 private fun splitProseAndDisplayMath(input: String): List<ProseBlock> {
     val result = mutableListOf<ProseBlock>()
@@ -327,14 +349,33 @@ private fun splitProseAndDisplayMath(input: String): List<ProseBlock> {
     var cursor = 0
 
     fun pushPlainText(chunk: String) {
-        chunk.lines().forEach { rawLine ->
+        val rawLines = chunk.lines()
+        var i = 0
+        while (i < rawLines.size) {
+            val rawLine = rawLines[i]
             val trimmed = rawLine.trim()
+            if (isTableRowLine(trimmed) && i + 1 < rawLines.size && isTableSeparatorLine(rawLines[i + 1])) {
+                val headers = parseTableCells(trimmed)
+                val dataRows = mutableListOf<List<String>>()
+                i += 2
+                while (i < rawLines.size && isTableRowLine(rawLines[i])) {
+                    val cells = parseTableCells(rawLines[i])
+                    if (cells.any { it.isNotEmpty() }) {
+                        val normalized = MutableList(headers.size) { idx -> cells.getOrElse(idx) { "" } }
+                        dataRows.add(normalized)
+                    }
+                    i++
+                }
+                result.add(ProseBlock.Table(headers, dataRows))
+                continue
+            }
             when {
                 trimmed.isEmpty() -> result.add(ProseBlock.Blank)
                 trimmed == "---" || trimmed == "***" || trimmed == "___" -> result.add(ProseBlock.Divider)
                 isStandaloneEquationLine(trimmed) -> result.add(ProseBlock.DisplayMath(trimmed))
                 else -> result.add(ProseBlock.TextLine(rawLine.trimEnd()))
             }
+            i++
         }
     }
 
@@ -465,6 +506,256 @@ private fun ProseTextWithInlineMath(
 }
 
 @Composable
+private fun VisualDiagramCard(body: String) {
+    val lines = remember(body) { body.lines().map { it.trim() }.filter { it.isNotEmpty() } }
+    val title = remember(lines) {
+        lines.firstOrNull { it.startsWith("title:", ignoreCase = true) }?.substringAfter(":")?.trim()
+    }
+    val flowRaw = remember(lines) {
+        lines.firstOrNull { it.startsWith("flow:", ignoreCase = true) }?.substringAfter(":")?.trim()
+    }
+    val leftRaw = remember(lines) {
+        lines.firstOrNull { it.startsWith("left:", ignoreCase = true) }?.substringAfter(":")?.trim()
+    }
+    val rightRaw = remember(lines) {
+        lines.firstOrNull { it.startsWith("right:", ignoreCase = true) }?.substringAfter(":")?.trim()
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+        border = everniaCardBorder(1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("ai_visual_diagram_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = title?.ifBlank { "Visual Diagram" } ?: "Visual Diagram",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = primary,
+                )
+            }
+
+            if (leftRaw != null && rightRaw != null) {
+                val leftParts = leftRaw.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                val rightParts = rightRaw.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DiagramCompareBox(
+                        parts = leftParts,
+                        accent = primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagramCompareBox(
+                        parts = rightParts,
+                        accent = secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else if (flowRaw != null) {
+                val nodes = flowRaw.split(Regex("\\s*(?:->|→|=>)\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    nodes.forEachIndexed { idx, label ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (idx == 0 || idx == nodes.lastIndex) primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp,
+                                if (idx == 0 || idx == nodes.lastIndex) primary else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                        if (idx < nodes.lastIndex) {
+                            Text(
+                                text = "→",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = primary,
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Clean fallback for any custom diagram lines
+                lines.filterNot { it.startsWith("title:", ignoreCase = true) }.forEach { l ->
+                    Text(
+                        text = l,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagramCompareBox(
+    parts: List<String>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = androidx.compose.foundation.BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            parts.forEachIndexed { idx, p ->
+                Text(
+                    text = p,
+                    style = when (idx) {
+                        0 -> MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        else -> MaterialTheme.typography.bodySmall
+                    },
+                    color = if (idx == 0) accent else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableCard(
+    headers: List<String>,
+    rows: List<List<String>>,
+    textColor: Color,
+    primaryColor: Color,
+) {
+    val borderCol = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val colWidth = when {
+        headers.size <= 2 -> 165.dp
+        headers.size == 3 -> 148.dp
+        else -> 132.dp
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderCol),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("ai_markdown_table"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.background(primaryColor.copy(alpha = 0.14f)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                headers.forEachIndexed { colIdx, head ->
+                    Box(
+                        modifier = Modifier
+                            .width(colWidth)
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                    ) {
+                        ProseTextWithInlineMath(
+                            text = head,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            textColor = textColor,
+                            primaryColor = primaryColor,
+                        )
+                    }
+                    if (colIdx < headers.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(26.dp)
+                                .background(borderCol),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = borderCol)
+            // Data Rows
+            rows.forEachIndexed { rowIdx, row ->
+                val rowBg = if (rowIdx % 2 == 1) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                } else {
+                    Color.Transparent
+                }
+                Row(
+                    modifier = Modifier.background(rowBg),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    row.forEachIndexed { colIdx, cell ->
+                        Box(
+                            modifier = Modifier
+                                .width(colWidth)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            ProseTextWithInlineMath(
+                                text = cell,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = if (colIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    lineHeight = 18.sp,
+                                ),
+                                textColor = textColor,
+                                primaryColor = primaryColor,
+                            )
+                        }
+                        if (colIdx < row.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(24.dp)
+                                    .background(borderCol.copy(alpha = 0.55f)),
+                            )
+                        }
+                    }
+                }
+                if (rowIdx < rows.lastIndex) {
+                    HorizontalDivider(color = borderCol.copy(alpha = 0.6f))
+                }
+            }
+        }
+    }
+}
+
+private val NUMBERED_ITEM_REGEX = Regex("""^(\d+[.)]|[०-९]+[.)])\s+(.+)$""")
+
+@Composable
 private fun RichMarkdownProse(text: String, textColor: Color) {
     val blocks = remember(text) { splitProseAndDisplayMath(text) }
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -485,39 +776,70 @@ private fun RichMarkdownProse(text: String, textColor: Color) {
                         modifier = Modifier.padding(vertical = 3.dp),
                     )
                 }
+                is ProseBlock.Table -> {
+                    MarkdownTableCard(
+                        headers = block.headers,
+                        rows = block.rows,
+                        textColor = textColor,
+                        primaryColor = primaryColor,
+                    )
+                }
                 is ProseBlock.TextLine -> {
                     val line = block.text
                     val trimmedStart = line.trimStart()
+                    val numMatch = NUMBERED_ITEM_REGEX.matchEntire(trimmedStart)
                     when {
                         trimmedStart.startsWith("### ") -> ProseTextWithInlineMath(
                             text = trimmedStart.removePrefix("### "),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             textColor = textColor,
                             primaryColor = primaryColor,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                         trimmedStart.startsWith("## ") -> ProseTextWithInlineMath(
                             text = trimmedStart.removePrefix("## "),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             textColor = textColor,
                             primaryColor = primaryColor,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                         trimmedStart.startsWith("# ") -> ProseTextWithInlineMath(
                             text = trimmedStart.removePrefix("# "),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             textColor = textColor,
                             primaryColor = primaryColor,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                         trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") -> Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
                             modifier = Modifier.padding(start = 4.dp),
                         ) {
-                            Text("•", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = primaryColor)
+                            Text(
+                                "•",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = primaryColor,
+                            )
                             ProseTextWithInlineMath(
                                 text = trimmedStart.drop(2),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textColor = textColor,
+                                primaryColor = primaryColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        numMatch != null -> Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.padding(start = 2.dp),
+                        ) {
+                            Text(
+                                text = numMatch.groupValues[1],
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = primaryColor,
+                            )
+                            ProseTextWithInlineMath(
+                                text = numMatch.groupValues[2],
                                 style = MaterialTheme.typography.bodyMedium,
                                 textColor = textColor,
                                 primaryColor = primaryColor,
@@ -545,6 +867,24 @@ private fun parseInlineMarkdown(
     var i = 0
     while (i < input.length) {
         when {
+            input.startsWith("***", i) -> {
+                val end = input.indexOf("***", i + 3)
+                if (end != -1) {
+                    pushStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                            color = baseColor,
+                        )
+                    )
+                    append(input.substring(i + 3, end))
+                    pop()
+                    i = end + 3
+                } else {
+                    append("***")
+                    i += 3
+                }
+            }
             input.startsWith("**", i) -> {
                 val end = input.indexOf("**", i + 2)
                 if (end != -1) {
@@ -557,18 +897,35 @@ private fun parseInlineMarkdown(
                     i += 2
                 }
             }
+            input[i] == '*' && i + 1 < input.length && !input[i + 1].isWhitespace() -> {
+                val end = input.indexOf('*', i + 1)
+                if (end != -1 && end > i + 1 && !input[end - 1].isWhitespace()) {
+                    pushStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                            color = baseColor.copy(alpha = 0.94f),
+                        )
+                    )
+                    append(input.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                } else {
+                    append('*')
+                    i++
+                }
+            }
             input[i] == '`' -> {
                 val end = input.indexOf('`', i + 1)
                 if (end != -1) {
                     pushStyle(
                         androidx.compose.ui.text.SpanStyle(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             color = accentColor,
                             background = accentColor.copy(alpha = 0.12f),
                         )
                     )
-                    append(" ${input.substring(i + 1, end)} ")
+                    append(input.substring(i + 1, end))
                     pop()
                     i = end + 1
                 } else {

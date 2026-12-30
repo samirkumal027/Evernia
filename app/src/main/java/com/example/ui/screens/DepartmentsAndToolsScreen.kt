@@ -740,6 +740,21 @@ fun ToolRunnerScreen(
             mode == "qr_scanner" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { QrImageScannerTool() }
             mode == "tip_vat_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TipVatCalculatorTool() }
             mode == "typing_test" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TypingSpeedTestTool() }
+            mode == "aspect_ratio" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AspectRatioTool() }
+            mode == "body_metrics" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { BodyMetricsTool() }
+            mode == "color_studio" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { ColorStudioTool() }
+            mode == "ci_fd_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { CompoundInterestTool() }
+            mode == "fraction_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { FractionRatioTool() }
+            mode == "json_formatter" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { JsonFormatterTool() }
+            mode == "morse_cipher" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { MorseCipherTool() }
+            mode == "tally_counter" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { MultiCounterTallyTool() }
+            mode == "base_converter" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { BaseConverterTool() }
+            mode == "periodic_table" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { PeriodicTableTool() }
+            mode == "roman_numeral" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { RomanNumeralTool() }
+            mode == "sleep_cycle" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { SleepCycleCalculatorTool() }
+            mode == "text_diff" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TextDiffTool() }
+            mode == "timezone_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TimeZoneMeetingTool() }
+            mode == "unit_price" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { UnitPriceCompareTool() }
             mode == "quiz" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiQuizTool(viewModel) }
             mode == "flashcards" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiFlashcardsTool(viewModel) }
             mode == "translator" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiTranslatorTool(viewModel) }

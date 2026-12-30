@@ -112,34 +112,14 @@ class KumalAiRepository {
             },
         )
 
-    // Fast Thinking: ultra-fast, near-instant replies
-    private val fastThinkingModel by lazy {
+    // Primary model: Gemini Flash (ThinkingLevel.LOW — lowest safe level for 3.8 Flash)
+    private val flashChatModel by lazy {
+        createChatModel("gemini-3.8-flash", ThinkingLevel.LOW)
+    }
+
+    // Automatic failover model when Flash server is busy, down, or timed out
+    private val flashLiteFallbackModel by lazy {
         createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
-    // Balanced smart fallback / multimodal default
-    private val smartChatModel by lazy {
-        createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
-    }
-
-    // Think Harder: deepest reasoning, step-by-step teaching, tables & diagrams
-    private val thinkHarderModel by lazy {
-        createChatModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
-    }
-
-    // Automatic fast failover model for timeouts, 429, or 503 overload
-    private val fallbackChatModel by lazy {
-        createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
-    // Lighter single-shot model for rapid summaries/helpers with failover
-    private val fastHelperModel by lazy {
-        createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
-    // Flagship multimodal model for image/document analysis
-    private val visionChatModel by lazy {
-        createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
 
     private val quizSchema = Schema.obj(
@@ -171,7 +151,6 @@ class KumalAiRepository {
         )
 
     private val flashQuizModel by lazy { createQuizModel("gemini-3.8-flash", ThinkingLevel.LOW) }
-    private val visionQuizModel by lazy { createQuizModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
     private val fallbackQuizModel by lazy { createQuizModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private val flashcardSchema = Schema.obj(
@@ -201,7 +180,6 @@ class KumalAiRepository {
         )
 
     private val flashFlashcardModel by lazy { createFlashcardModel("gemini-3.8-flash", ThinkingLevel.LOW) }
-    private val visionFlashcardModel by lazy { createFlashcardModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
     private val fallbackFlashcardModel by lazy { createFlashcardModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private fun createImageGenModel(aspectRatioKey: String): GenerativeModel {
@@ -305,25 +283,16 @@ class KumalAiRepository {
         history: List<Pair<String, String>>,
         userPrompt: String,
         attachedImage: Bitmap? = null,
-        thinkHarder: Boolean = false,
         onChunk: (String) -> Unit,
     ): String {
         val chatHistory: List<Content> = sanitizeChatHistory(history)
-        val primary = when {
-            thinkHarder -> thinkHarderModel
-            attachedImage != null -> visionChatModel
-            else -> fastThinkingModel
-        }
-        val fallback = if (thinkHarder) fallbackChatModel else smartChatModel
-        val primaryTimeout = if (thinkHarder) 38_000L else 18_000L
-        val fallbackTimeout = if (thinkHarder) 22_000L else 32_000L
         val emit = createThrottledEmitter(onChunk)
 
         return runWithFallback(
-            primary = primary,
-            fallback = fallback,
-            primaryTimeoutMs = primaryTimeout,
-            fallbackTimeoutMs = fallbackTimeout,
+            primary = flashChatModel,
+            fallback = flashLiteFallbackModel,
+            primaryTimeoutMs = 25_000L,
+            fallbackTimeoutMs = 35_000L,
         ) { model ->
             val accumulated = StringBuilder()
             if (attachedImage != null) {
@@ -359,11 +328,14 @@ class KumalAiRepository {
         attachedImage: Bitmap? = null,
         onChunk: (String) -> Unit,
     ): String {
-        val primary = if (attachedImage != null) visionChatModel else smartChatModel
-        val fallback = fastHelperModel
         val emit = createThrottledEmitter(onChunk)
 
-        return runWithFallback(primary, fallback) { model ->
+        return runWithFallback(
+            primary = flashChatModel,
+            fallback = flashLiteFallbackModel,
+            primaryTimeoutMs = 25_000L,
+            fallbackTimeoutMs = 35_000L,
+        ) { model ->
             val accumulated = StringBuilder()
             val flow = if (attachedImage != null) {
                 val multimodal = content {
@@ -405,7 +377,7 @@ class KumalAiRepository {
         } else {
             "Session variety seed #$varietySeed. Generate EXACTLY $safeCount DIFFERENT, unique, non-repeating multiple-choice quiz questions about: \"$topic\". Mix factual recall, conceptual understanding, real-world application, and tricky exam-style questions. Every single question must test a distinct sub-topic or fact.$avoidClause"
         }
-        val primary = if (attachedImage != null) visionQuizModel else flashQuizModel
+        val primary = flashQuizModel
         val fallback = fallbackQuizModel
         val jsonText = runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()
@@ -458,7 +430,7 @@ class KumalAiRepository {
         } else {
             "Session variety seed #$varietySeed. Create EXACTLY $safeCount DIFFERENT, unique, non-repeating study flashcards (front and back) for the topic: \"$topic\". Cover distinct terms, formulas, dates, causes/effects, examples, and exam traps — every card must be completely different from the others.$avoidClause"
         }
-        val primary = if (attachedImage != null) visionFlashcardModel else flashFlashcardModel
+        val primary = flashFlashcardModel
         val fallback = fallbackFlashcardModel
         val jsonText = runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()

@@ -86,6 +86,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AlarmRinger
 import com.example.data.AlarmStorage
 import com.example.data.DeviceSong
@@ -475,6 +479,8 @@ private fun AlarmsSection(
     onOpenSystemClock: (EverniaAlarm) -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val activeRinging by AlarmRinger.activeAlarm.collectAsStateWithLifecycle()
     var showCreateSheet by remember { mutableStateOf(false) }
     var notifGranted by remember {
         mutableStateOf(
@@ -489,22 +495,47 @@ private fun AlarmsSection(
         notifGranted = granted
     }
 
+    // Re-check permissions every time the user returns from Android Settings & immediately reschedule alarms for the status-bar icon
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                val nowExact = AlarmStorage.canScheduleExactAlarms(context)
+                notifGranted = nowNotif
+                val flippedToAllowed = !exactAllowed && nowExact
+                exactAllowed = nowExact
+                if (flippedToAllowed || nowExact) {
+                    AlarmStorage.rescheduleAllSavedAlarms(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val hasEnabledAlarm = remember(alarms) { alarms.any { it.enabled } }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Permission readiness card so alarms ring reliably anytime (even locked/backgrounded)
+        // Permission readiness card so alarms ring reliably & show the system alarm clock icon next to battery
         Surface(
             shape = MaterialTheme.shapes.large,
             color = if (notifGranted && exactAllowed) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+            else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
             border = everniaCardBorder(1.dp),
             modifier = Modifier.fillMaxWidth().testTag("alarm_readiness_card"),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (notifGranted && exactAllowed) "Alarm Engine Ready" else "Enable Reliable Ringing",
+                    text = if (notifGranted && exactAllowed) "Alarm Engine & Status Icon Ready" else "Enable Alarm Icon & Reliable Ringing",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "Uses high-priority alarm clock scheduling & loud alarm audio stream (works when locked or muted).",
+                    text = when {
+                        !exactAllowed -> "Android hides the battery-side alarm icon & delays alarms until you turn ON \"Alarms & reminders\" for EVERNIA WORLD."
+                        hasEnabledAlarm -> "Exact Alarm ON — Android shows the alarm clock icon next to your battery for active alarms."
+                        else -> "Exact Alarm ON — add & enable an alarm to show the alarm clock icon next to your battery."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -521,20 +552,25 @@ private fun AlarmsSection(
                         }
                     }
                     if (!exactAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
                                 val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                                     data = Uri.parse("package:${context.packageName}")
                                 }
                                 runCatching { context.startActivity(intent) }
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("alarm_enable_exact_button"),
                         ) {
-                            Text("Exact Alarms", maxLines = 1)
+                            Text("Allow Alarm Icon", maxLines = 1)
                         }
                     }
                     OutlinedButton(
                         onClick = {
+                            if (activeRinging != null) {
+                                AlarmStorage.cancelAlarm(context, activeRinging!!.id)
+                                AlarmRinger.stop(context)
+                                return@OutlinedButton
+                            }
                             exactAllowed = AlarmStorage.canScheduleExactAlarms(context)
                             val track = WakeUpAudioSynth.findById("fast_turbo_pulse") ?: WakeUpAudioSynth.builtInTracks.first()
                             AlarmRinger.startRinging(
@@ -566,9 +602,13 @@ private fun AlarmsSection(
                         },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("alarm_test_ring_button"),
                     ) {
-                        Icon(Icons.Filled.Alarm, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(
+                            if (activeRinging != null) Icons.Filled.Stop else Icons.Filled.Alarm,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text("Test Ring", maxLines = 1)
+                        Text(if (activeRinging != null) "Stop Ring" else "Test Ring", maxLines = 1)
                     }
                 }
             }
@@ -665,7 +705,11 @@ private fun AlarmsSection(
                                     val next = alarm.copy(enabled = checked)
                                     val updated = alarms.map { if (it.id == alarm.id) next else it }
                                     onSaveAlarms(updated)
-                                    onSchedule(next)
+                                    if (checked) {
+                                        onSchedule(next)
+                                    } else {
+                                        onCancel(alarm.id)
+                                    }
                                 },
                             )
                         }

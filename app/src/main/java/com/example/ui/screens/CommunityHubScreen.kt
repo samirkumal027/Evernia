@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -49,9 +52,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PostAdd
@@ -98,11 +104,15 @@ import com.example.data.CommunityAlertHelper
 import com.example.data.CommunityComment
 import com.example.data.CommunityNotification
 import com.example.data.CommunityPost
+import com.example.data.DirectChat
+import com.example.data.DirectMessage
 import com.example.data.FirebaseMediaStorage
 import com.example.data.MusicPlayerController
 import com.example.data.UiState
 import com.example.ui.components.EverniaAvatar
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.theme.everniaCardBorder
+import com.example.ui.theme.everniaPopScale
 import com.example.ui.viewmodel.EverniaViewModel
 
 private val CommunityTopics = listOf("Post", "Feedback", "Suggestion", "Question", "Heritage", "Tech")
@@ -143,6 +153,13 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var showAdminPostDialog by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showInboxSheet by remember { mutableStateOf(false) }
+    var activeChatPeer by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val followingFlow = remember(myUid, isGuest) { viewModel.observeFollowing() }
+    val followingIds by followingFlow.collectAsStateWithLifecycle(initialValue = emptySet())
+    val directChatsFlow = remember(myUid, isGuest) { viewModel.observeDirectChats() }
+    val directChats by directChatsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var editingPost by remember { mutableStateOf<CommunityPost?>(null) }
     var deleteConfirmPost by remember { mutableStateOf<CommunityPost?>(null) }
@@ -186,25 +203,45 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("EVERNIA WORLD Community", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Share photos, videos, ideas & alerts. Auto-protected against explicit content.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Share photos, ideas, alerts & promo/sponsor links. Auto-protected against explicit content.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (!isGuest) {
-                            IconButton(
-                                onClick = { showNotificationsSheet = true },
-                                modifier = Modifier.testTag("community_notifications_button"),
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (unreadCount > 0) {
-                                            Badge { Text(if (unreadCount > 9) "9+" else "$unreadCount") }
-                                        }
-                                    }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { showInboxSheet = true },
+                                    modifier = Modifier.testTag("community_inbox_button"),
                                 ) {
-                                    Icon(
-                                        imageVector = if (unreadCount > 0) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
-                                        contentDescription = "Community notifications",
-                                        tint = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (directChats.isNotEmpty()) {
+                                                Badge { Text(if (directChats.size > 9) "9+" else "${directChats.size}") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Forum,
+                                            contentDescription = "Direct messages inbox",
+                                            tint = if (directChats.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showNotificationsSheet = true },
+                                    modifier = Modifier.testTag("community_notifications_button"),
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            if (unreadCount > 0) {
+                                                Badge { Text(if (unreadCount > 9) "9+" else "$unreadCount") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (unreadCount > 0) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                                            contentDescription = "Community notifications",
+                                            tint = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -241,16 +278,32 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                 border = everniaCardBorder(1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !isGuest) { showComposerDialog = true }
+                    .clip(MaterialTheme.shapes.large)
+                    .then(
+                        if (!isGuest) Modifier.everniaBounceClick(pressedScale = 0.97f) { showComposerDialog = true }
+                        else Modifier
+                    )
+                    .animateContentSize()
                     .testTag("community_create_post_bar"),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (isGuest) {
-                        Text(
-                            "Sign in with Google from Account / Settings to create your own posts, edit posts, or send direct feedback to EVERNIA WORLD Admin.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Visibility,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                "Guest Mode (View Only) — Browse posts, photos & comments freely. Sign in with Google from Account / Settings to upload posts, like, comment, follow, or message.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             EverniaAvatar(displayName = myName, photoUrl = myPhoto, size = 42.dp)
@@ -351,8 +404,9 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     ) {
                         Text(
                             text = when {
-                                isGuest && posts.isEmpty() -> "Sign in with Google to view live community discussions and share posts."
+                                isGuest && posts.isEmpty() -> "No community posts published yet. Check back soon or sign in with Google to share the first post!"
                                 activeFilter == "All" -> "No posts yet. Be the first to share something helpful with EVERNIA WORLD!"
+                                isGuest -> "No posts under \"$activeFilter\" yet."
                                 else -> "No posts under \"$activeFilter\" yet. Tap 'Create Post' to start."
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -376,7 +430,9 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = everniaCardBorder(1.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -409,6 +465,45 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                             }
                         }
                     }
+                    if (!isOwner && !isGuest && post.userId.isNotBlank()) {
+                        val authorLabel = post.authorName.ifBlank { "Member" }
+                        val isFollowing = post.userId in followingIds
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isFollowing) {
+                                OutlinedButton(
+                                    onClick = { viewModel.toggleFollowUser(post.userId, authorLabel, true) },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("post_follow_${post.id}"),
+                                ) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Following", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            } else {
+                                Button(
+                                    onClick = { viewModel.toggleFollowUser(post.userId, authorLabel, false) },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("post_follow_${post.id}"),
+                                ) {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Follow", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { activeChatPeer = post.userId to authorLabel },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("post_message_${post.id}"),
+                            ) {
+                                Icon(Icons.Filled.MailOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Message", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                    }
                     if (post.mediaUrl.isNotBlank()) {
                         if (post.mediaType == "video") {
                             val isDirect = FirebaseMediaStorage.isDirectVideoStream(post.mediaUrl)
@@ -418,22 +513,28 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 68.dp)
-                                    .clickable { previewVideoPost = post },
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .everniaBounceClick(pressedScale = 0.96f) { previewVideoPost = post },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(Icons.Filled.PlayCircle, contentDescription = "Watch video with sound", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                                    Icon(
+                                        imageVector = if (isDirect) Icons.Filled.PlayCircle else Icons.Filled.Link,
+                                        contentDescription = if (isDirect) "Watch video with sound" else "Open ad or sponsor link",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(36.dp),
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            if (isDirect) "Tap to play video (with sound)" else "Tap to open video",
+                                            if (isDirect) "Tap to play video (with sound)" else "Tap to open ad / sponsor link",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            if (isDirect) "In-app player • Download available" else "External video link • Safe checked",
+                                            if (isDirect) "In-app player • Download available" else "Sponsored / External link • Safe checked",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -455,7 +556,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                     .heightIn(min = 160.dp, max = 260.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                    .clickable { previewImagePost = post },
+                                    .everniaBounceClick(pressedScale = 0.97f) { previewImagePost = post },
                             ) {
                                 AsyncImage(
                                     model = FirebaseMediaStorage.decodeMediaModel(post.mediaUrl),
@@ -490,7 +591,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 if (isLikedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 contentDescription = if (isLikedByMe) "Unlike" else "Like",
                                 tint = if (isLikedByMe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(19.dp).everniaPopScale(isLikedByMe, activeScale = 1.24f),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -562,10 +663,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
         var draftVideoLink by remember(target?.id) { mutableStateOf("") }
         var isSubmitting by remember(target?.id) { mutableStateOf(false) }
         var dialogError by remember(target?.id) { mutableStateOf<String?>(null) }
-        val isLocalVideo = remember(localAttachedUri) {
-            localAttachedUri?.let { context.contentResolver.getType(it).orEmpty().startsWith("video/") } == true
-        }
-        val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             localAttachedUri = uri
             if (uri != null) draftVideoLink = ""
             dialogError = null
@@ -606,22 +704,28 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                     )
                     if (target == null) {
                         OutlinedButton(
-                            onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                            onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             enabled = !isUploadingMedia && !isSubmitting,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("post_attach_photo_button"),
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (localAttachedUri == null) "Attach Photo / Video" else "Change Photo / Video")
+                            Text(if (localAttachedUri != null) "Change Photo" else "Attach Photo", maxLines = 1)
                         }
                         if (localAttachedUri == null) {
                             OutlinedTextField(
                                 value = draftVideoLink,
                                 onValueChange = { draftVideoLink = it.take(1000); dialogError = null },
-                                label = { Text("Or paste video link (https://…)") },
+                                label = { Text("Link (Only for Advertise / Sponsor / Etc.)") },
+                                placeholder = { Text("https://… (ad, sponsor, promo, etc.)") },
                                 leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("post_video_link_input"),
+                            )
+                            Text(
+                                "Use this link box only for advertise, sponsor, promotion, etc. (https://).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         localAttachedUri?.let { uri ->
@@ -633,27 +737,12 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                             ) {
-                                if (isLocalVideo) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(Icons.Filled.PlayCircle, contentDescription = "Selected video", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                                        Text(
-                                            "Video attached (short clips upload free; large videos use Storage or link)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                } else {
-                                    AsyncImage(
-                                        model = uri,
-                                        contentDescription = "Selected photo preview",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                                    )
-                                }
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = "Selected photo preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                                )
                                 IconButton(
                                     onClick = { localAttachedUri = null },
                                     modifier = Modifier.align(Alignment.TopEnd),
@@ -899,7 +988,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                 HorizontalDivider()
                 if (comments.isEmpty()) {
                     Text(
-                        text = if (isGuest) "Sign in with Google to view and write comments." else "No comments yet. Start the conversation!",
+                        text = if (isGuest) "No comments yet. Sign in with Google to start the conversation!" else "No comments yet. Start the conversation!",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp),
@@ -1040,11 +1129,15 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 "like" -> Icons.Filled.Favorite
                                 "comment" -> Icons.Filled.ChatBubbleOutline
                                 "views" -> Icons.Filled.Whatshot
+                                "follow" -> Icons.Filled.PersonAdd
+                                "message" -> Icons.Filled.MailOutline
                                 else -> Icons.Filled.Notifications
                             }
                             val nTint = when (notif.type) {
                                 "like" -> MaterialTheme.colorScheme.error
                                 "views" -> MaterialTheme.colorScheme.tertiary
+                                "follow" -> MaterialTheme.colorScheme.secondary
+                                "message" -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.primary
                             }
                             Surface(
@@ -1052,7 +1145,8 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                                 color = if (notif.read) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { if (!notif.read) viewModel.markNotificationRead(notif.id) },
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .everniaBounceClick(pressedScale = 0.97f) { if (!notif.read) viewModel.markNotificationRead(notif.id) },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -1147,7 +1241,7 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                         )
                     } else {
                         Text(
-                            "This is an external video link. Tap 'Open Video' to watch with full audio and quality.",
+                            "This is a sponsored / promotional external link. Tap 'Open Link' to view it safely in your browser.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1181,8 +1275,8 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                }) { Text(if (isDirect) "Open External" else "Open Video") }
+                    com.example.app.SmartLinkOpener.openPreferNativeApp(context, url)
+                }) { Text(if (isDirect) "Open External" else "Open Link") }
             },
             dismissButton = {
                 TextButton(onClick = { previewVideoPost = null }) { Text("Close") }
@@ -1235,5 +1329,226 @@ fun CommunityFeedTool(viewModel: EverniaViewModel, isGuest: Boolean) {
                 TextButton(onClick = { previewImagePost = null }) { Text("Close") }
             },
         )
+    }
+
+    // Direct Messages Inbox Bottom Sheet
+    if (showInboxSheet && !isGuest) {
+        ModalBottomSheet(onDismissRequest = { showInboxSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Messages" + if (directChats.isNotEmpty()) " (${directChats.size})" else "",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Following: ${followingIds.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                HorizontalDivider()
+                if (directChats.isEmpty()) {
+                    Text(
+                        text = "No messages yet. Tap 'Message' on any creator's post to start a direct chat!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(directChats, key = { it.id }) { chat: DirectChat ->
+                            val peerUid = chat.otherUserId(myUid)
+                            val peerName = chat.otherUserName(myUid)
+                            val tLabel = formatRelativeTime(chat.updatedAt?.toDate()?.time ?: chat.createdAt?.toDate()?.time)
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .everniaBounceClick(enabled = peerUid.isNotBlank(), pressedScale = 0.97f) {
+                                        showInboxSheet = false
+                                        activeChatPeer = peerUid to peerName
+                                    }
+                                    .testTag("dm_thread_${chat.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    EverniaAvatar(displayName = peerName, photoUrl = "", size = 40.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(peerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            if (tLabel.isNotBlank()) {
+                                                Text(tLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Text(
+                                            text = if (chat.lastSenderId == myUid) "You: ${chat.lastMessage}" else chat.lastMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 1-to-1 Direct Message Chat Bottom Sheet
+    activeChatPeer?.let { (peerUid, peerName) ->
+        val messagesFlow = remember(peerUid, myUid) { viewModel.observeDirectMessages(peerUid) }
+        val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList<DirectMessage>())
+        var draftMsg by remember(peerUid) { mutableStateOf("") }
+        var isSendingMsg by remember(peerUid) { mutableStateOf(false) }
+        var chatError by remember(peerUid) { mutableStateOf<String?>(null) }
+        val isFollowingPeer = peerUid in followingIds
+
+        ModalBottomSheet(onDismissRequest = { activeChatPeer = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    EverniaAvatar(displayName = peerName, photoUrl = "", size = 38.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(peerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            if (isFollowingPeer) "Following • Direct Message" else "Direct Message • Auto-moderated",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!isGuest && peerUid != myUid) {
+                        TextButton(
+                            onClick = { viewModel.toggleFollowUser(peerUid, peerName, isFollowingPeer) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("dm_follow_toggle"),
+                        ) {
+                            Text(if (isFollowingPeer) "Following" else "Follow")
+                        }
+                    }
+                }
+                HorizontalDivider()
+                if (messages.isEmpty()) {
+                    Text(
+                        text = "Say hi to $peerName! Messages are private between both of you.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(messages, key = { it.id }) { msg ->
+                            val isMine = msg.senderId == myUid
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 16.dp,
+                                        topEnd = 16.dp,
+                                        bottomStart = if (isMine) 16.dp else 4.dp,
+                                        bottomEnd = if (isMine) 4.dp else 16.dp,
+                                    ),
+                                    color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.widthIn(max = 280.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = msg.text,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val timeText = formatRelativeTime(msg.createdAt?.toDate()?.time)
+                                        if (timeText.isNotBlank()) {
+                                            Text(
+                                                text = timeText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                chatError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = draftMsg,
+                        onValueChange = { draftMsg = it.take(1000); chatError = null },
+                        placeholder = { Text("Write a message to $peerName…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f).testTag("dm_message_input"),
+                    )
+                    IconButton(
+                        onClick = {
+                            if (draftMsg.isNotBlank() && !isSendingMsg) {
+                                isSendingMsg = true
+                                viewModel.sendDirectMessage(peerUid, peerName, draftMsg) { ok, err ->
+                                    isSendingMsg = false
+                                    if (ok) draftMsg = "" else chatError = err
+                                }
+                            }
+                        },
+                        enabled = !isSendingMsg && draftMsg.isNotBlank(),
+                        modifier = Modifier.testTag("dm_send_button"),
+                    ) {
+                        if (isSendingMsg) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send direct message", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

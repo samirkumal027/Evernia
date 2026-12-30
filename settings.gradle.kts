@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Evernia World"
+rootProject.name = "Evernia"
 
 include(":app")

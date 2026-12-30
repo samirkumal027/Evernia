@@ -290,6 +290,17 @@ fun WakeUpAlarmGuardDialog(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        if (alarm.id == 99999) {
+                            OutlinedButton(
+                                onClick = onStop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("wake_up_stop_test_button"),
+                            ) {
+                                Text("Stop Test Alarm Immediately", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
 

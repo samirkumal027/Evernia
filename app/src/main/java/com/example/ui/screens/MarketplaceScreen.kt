@@ -202,9 +202,7 @@ fun MarketplaceScreen(
     }
 
     fun openUrl(url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        }
+        com.example.app.SmartLinkOpener.openPreferNativeApp(context, url)
     }
 
     fun inspectProduct(product: MarketProduct) {

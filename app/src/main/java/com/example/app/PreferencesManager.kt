@@ -24,6 +24,10 @@ data class UserPrefs(
     val guestName: String = "",
     val guestPhotoUri: String = "",
     val claimedUsernames: Set<String> = emptySet(),
+    val completedProfileUids: Set<String> = emptySet(),
+    val userRealName: String = "",
+    val userHandle: String = "",
+    val userDob: String = "",
     val recentToolIds: List<String> = emptyList(),
     val recentSearches: List<String> = emptyList(),
     val customTools: List<CustomToolEntry> = emptyList(),
@@ -84,6 +88,10 @@ class PreferencesManager(private val context: Context) {
         val GUEST_NAME = stringPreferencesKey("guest_name")
         val GUEST_PHOTO_URI = stringPreferencesKey("guest_photo_uri")
         val CLAIMED_USERNAMES = stringPreferencesKey("claimed_usernames")
+        val COMPLETED_PROFILE_UIDS = stringPreferencesKey("completed_profile_uids")
+        val USER_REAL_NAME = stringPreferencesKey("user_real_name")
+        val USER_HANDLE = stringPreferencesKey("user_handle")
+        val USER_DOB = stringPreferencesKey("user_dob")
         val RECENT_TOOLS = stringPreferencesKey("recent_tools")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val CUSTOM_TOOLS = stringPreferencesKey("custom_tools_json")
@@ -107,6 +115,14 @@ class PreferencesManager(private val context: Context) {
                 ?.map { it.trim().lowercase() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet() ?: emptySet(),
+            completedProfileUids = p[Keys.COMPLETED_PROFILE_UIDS]
+                ?.split("|")
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.toSet() ?: emptySet(),
+            userRealName = p[Keys.USER_REAL_NAME].orEmpty(),
+            userHandle = p[Keys.USER_HANDLE].orEmpty(),
+            userDob = p[Keys.USER_DOB].orEmpty(),
             recentToolIds = p[Keys.RECENT_TOOLS]?.split(",")?.filter { it.isNotBlank() } ?: emptyList(),
             recentSearches = p[Keys.RECENT_SEARCHES]?.split("|")?.filter { it.isNotBlank() } ?: emptyList(),
             customTools = parseCustomTools(p[Keys.CUSTOM_TOOLS]),
@@ -195,6 +211,32 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun clearGuestSession() {
         context.everniaDataStore.edit { it[Keys.GUEST_MODE] = false }
+    }
+
+    suspend fun saveCompletedUserProfile(
+        uid: String,
+        realName: String,
+        username: String,
+        dob: String,
+    ) {
+        val cleanUid = uid.trim()
+        val cleanReal = realName.trim().take(80)
+        val cleanHandle = username.trim().take(36)
+        val cleanDob = dob.trim().take(20)
+        val normKey = com.example.data.UsernameRules.normalizeKey(cleanHandle)
+        context.everniaDataStore.edit { p ->
+            if (cleanUid.isNotBlank()) {
+                val existingUids = p[Keys.COMPLETED_PROFILE_UIDS]?.split("|")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+                p[Keys.COMPLETED_PROFILE_UIDS] = (existingUids + cleanUid).joinToString("|")
+            }
+            p[Keys.USER_REAL_NAME] = cleanReal
+            p[Keys.USER_HANDLE] = cleanHandle
+            p[Keys.USER_DOB] = cleanDob
+            if (normKey.isNotBlank()) {
+                val existingNames = p[Keys.CLAIMED_USERNAMES]?.split("|")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+                p[Keys.CLAIMED_USERNAMES] = (existingNames + normKey).take(500).joinToString("|")
+            }
+        }
     }
 
     suspend fun recordRecentTool(toolId: String) {

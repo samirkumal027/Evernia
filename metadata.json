@@ -1,5 +1,5 @@
 {
-  "name": "Evernia World",
+  "name": "Evernia",
   "description": "Everything, Everywhere, All in One — a global digital ecosystem featuring Kumal Chat AI, extensible Tools, bilingual Knowledge Library, scannable QR Studio, file & photo studio, RGB theme, and dynamic Community.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

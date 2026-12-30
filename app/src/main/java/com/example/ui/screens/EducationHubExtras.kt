@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -27,9 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AlarmAdd
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -70,9 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AlarmStorage
+import com.example.ui.components.MathFormulaListView
 import com.example.ui.components.ScheduleAlarmSheet
 import com.example.ui.theme.EverniaSuccess
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.theme.everniaCardBorder
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -92,7 +90,6 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
     val allFormulas = com.example.data.MathFormulaVaultData.all
     var selectedLesson by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
-    var copiedKey by remember { mutableStateOf<String?>(null) }
     var masteredKeys by remember {
         mutableStateOf(prefs.getStringSet("mastered_keys", emptySet())?.toSet().orEmpty())
     }
@@ -101,13 +98,6 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
 
     BackHandler(enabled = selectedLesson != null && search.isBlank()) {
         selectedLesson = null
-    }
-
-    LaunchedEffect(copiedKey) {
-        if (copiedKey != null) {
-            delay(1800L)
-            copiedKey = null
-        }
     }
 
     val showingDirectory = selectedLesson == null && search.isBlank()
@@ -233,7 +223,7 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .clickable { selectedLesson = lesson }
+                                .everniaBounceClick(pressedScale = 0.97f) { selectedLesson = lesson }
                                 .padding(horizontal = 18.dp, vertical = 10.dp)
                                 .testTag("formula_chapter_${lesson.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_")}"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -278,7 +268,6 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
 
         filtered.forEachIndexed { index, item ->
             val key = "${item.lesson}::${item.title}"
-            val isCopied = copiedKey == key
             val isMastered = key in masteredKeys
 
             Surface(
@@ -321,19 +310,6 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
                                 tint = if (isMastered) EverniaSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText(item.title, "${item.title}\n${item.expression}\n${item.note}"))
-                                copiedKey = key
-                            },
-                        ) {
-                            Icon(
-                                if (isCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                                contentDescription = "Copy formula",
-                                tint = if (isCopied) EverniaSuccess else MaterialTheme.colorScheme.primary,
-                            )
-                        }
                     }
 
                     // Formula Title
@@ -364,16 +340,10 @@ fun FormulaVaultTool(onExplainWithAi: (String) -> Unit) {
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(
-                                    text = item.expression,
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 18.sp,
-                                        lineHeight = 26.sp,
-                                        letterSpacing = 0.3.sp,
-                                    ),
+                                MathFormulaListView(
+                                    expression = item.expression,
                                     color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 18.5.sp,
                                 )
                             }
                         }

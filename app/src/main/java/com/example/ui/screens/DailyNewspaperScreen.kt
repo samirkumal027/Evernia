@@ -390,7 +390,7 @@ fun DailyNewspaperScreen(
             NewsArticleCard(
                 article = article,
                 onReadFull = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.link))) }
+                    com.example.app.SmartLinkOpener.openPreferNativeApp(context, article.link)
                 },
                 onSummarize = {
                     onAskKumalToSummarize("Summarize this news headline simply in Nepali and English:\n\n${article.title}\n${article.summary}\nSource: ${article.source}")

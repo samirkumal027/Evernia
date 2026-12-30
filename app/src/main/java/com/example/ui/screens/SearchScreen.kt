@@ -33,12 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.DepartmentInfo
 import com.example.data.EverniaCatalog
 import com.example.data.ToolInfo
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.viewmodel.EverniaViewModel
 
 @Composable
@@ -89,7 +91,7 @@ fun SearchScreen(
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).everniaBounceClick(pressedScale = 0.96f) {
                             viewModel.recordRecentSearch(query)
                             onAskKumal(query)
                         },
@@ -114,7 +116,7 @@ fun SearchScreen(
             }
 
             items(matchingTools, key = { "tool_${it.id}" }) { tool ->
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().clickable {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).everniaBounceClick(pressedScale = 0.96f) {
                     viewModel.recordRecentSearch(query)
                     onOpenTool(tool)
                 }) {
@@ -127,7 +129,7 @@ fun SearchScreen(
             }
 
             items(matchingDepts, key = { "dept_${it.id}" }) { dept ->
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().clickable { onOpenDepartment(dept) }) {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).everniaBounceClick(pressedScale = 0.96f) { onOpenDepartment(dept) }) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(dept.shortName.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(dept.name, style = MaterialTheme.typography.titleSmall)

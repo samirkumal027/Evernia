@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +84,7 @@ import com.example.app.EverniaStrings
 import com.example.data.EverniaCatalog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalEverniaThemeExtras
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.theme.everniaCardBorder
 import com.example.ui.theme.rememberRgbGradientBrush
 
@@ -310,51 +314,200 @@ fun FormattedMessageText(
     }
 }
 
+private sealed interface ProseBlock {
+    data class TextLine(val text: String) : ProseBlock
+    data class DisplayMath(val latex: String) : ProseBlock
+    data object Divider : ProseBlock
+    data object Blank : ProseBlock
+}
+
+private fun splitProseAndDisplayMath(input: String): List<ProseBlock> {
+    val result = mutableListOf<ProseBlock>()
+    val mathRegex = Regex("""\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
+    var cursor = 0
+
+    fun pushPlainText(chunk: String) {
+        chunk.lines().forEach { rawLine ->
+            val trimmed = rawLine.trim()
+            when {
+                trimmed.isEmpty() -> result.add(ProseBlock.Blank)
+                trimmed == "---" || trimmed == "***" || trimmed == "___" -> result.add(ProseBlock.Divider)
+                else -> result.add(ProseBlock.TextLine(rawLine.trimEnd()))
+            }
+        }
+    }
+
+    mathRegex.findAll(input).forEach { match ->
+        if (match.range.first > cursor) {
+            pushPlainText(input.substring(cursor, match.range.first))
+        }
+        val latex = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+        if (latex.isNotEmpty()) {
+            result.add(ProseBlock.DisplayMath(latex))
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < input.length) {
+        pushPlainText(input.substring(cursor))
+    }
+    return result
+}
+
+private sealed interface InlineMathPart {
+    data class Prose(val text: String) : InlineMathPart
+    data class Math(val latex: String) : InlineMathPart
+}
+
+private val INLINE_MATH_REGEX = Regex("""(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)|\\\((.+?)\\\)""")
+
+private fun hasInlineMath(line: String): Boolean = INLINE_MATH_REGEX.containsMatchIn(line)
+
+private fun splitInlineMath(line: String): List<InlineMathPart> {
+    val parts = mutableListOf<InlineMathPart>()
+    var cursor = 0
+    INLINE_MATH_REGEX.findAll(line).forEach { m ->
+        if (m.range.first > cursor) {
+            parts.add(InlineMathPart.Prose(line.substring(cursor, m.range.first)))
+        }
+        val latex = (m.groupValues[1].ifEmpty { m.groupValues[2] }).trim()
+        if (latex.isNotEmpty()) {
+            parts.add(InlineMathPart.Math(latex))
+        }
+        cursor = m.range.last + 1
+    }
+    if (cursor < line.length) {
+        parts.add(InlineMathPart.Prose(line.substring(cursor)))
+    }
+    return parts
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProseTextWithInlineMath(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    textColor: Color,
+    primaryColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val clean = text.replace("$$", "")
+    if (!hasInlineMath(clean)) {
+        Text(
+            text = parseInlineMarkdown(clean, textColor, primaryColor),
+            style = style,
+            color = textColor,
+            modifier = modifier,
+        )
+        return
+    }
+    val parts = remember(clean) { splitInlineMath(clean) }
+    val mathSize = (style.fontSize.value.takeIf { !it.isNaN() && it > 0f } ?: 15f).sp
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        parts.forEach { part ->
+            when (part) {
+                is InlineMathPart.Prose -> {
+                    if (part.text.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = parseInlineMarkdown(part.text, textColor, primaryColor),
+                                style = style,
+                                color = textColor,
+                            )
+                        }
+                    }
+                }
+                is InlineMathPart.Math -> {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .padding(horizontal = 2.dp, vertical = 1.dp),
+                    ) {
+                        MathInlineView(
+                            expression = part.latex,
+                            color = primaryColor,
+                            fontSize = mathSize * 1.02f,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RichMarkdownProse(text: String, textColor: Color) {
-    val lines = androidx.compose.runtime.remember(text) { text.lines() }
+    val blocks = remember(text) { splitProseAndDisplayMath(text) }
     val primaryColor = MaterialTheme.colorScheme.primary
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        lines.forEach { rawLine ->
-            val line = rawLine.trimEnd()
-            when {
-                line.isBlank() -> Spacer(Modifier.height(4.dp))
-                line.startsWith("### ") -> Text(
-                    text = parseInlineMarkdown(line.removePrefix("### "), textColor, primaryColor),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = textColor,
-                    modifier = Modifier.padding(top = 4.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                ProseBlock.Blank -> Spacer(Modifier.height(2.dp))
+                ProseBlock.Divider -> HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
-                line.startsWith("## ") -> Text(
-                    text = parseInlineMarkdown(line.removePrefix("## "), textColor, primaryColor),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = textColor,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                line.startsWith("# ") -> Text(
-                    text = parseInlineMarkdown(line.removePrefix("# "), textColor, primaryColor),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = textColor,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                line.startsWith("- ") || line.startsWith("* ") -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier.padding(start = 4.dp),
-                ) {
-                    Text("•", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = primaryColor)
-                    Text(
-                        text = parseInlineMarkdown(line.drop(2), textColor, primaryColor),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = textColor,
-                        modifier = Modifier.weight(1f),
+                is ProseBlock.DisplayMath -> {
+                    MathDisplayCard(
+                        expression = block.latex,
+                        accentColor = primaryColor,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                        textSize = 17.5.sp,
+                        modifier = Modifier.padding(vertical = 3.dp),
                     )
                 }
-                else -> Text(
-                    text = parseInlineMarkdown(line, textColor, primaryColor),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor,
-                )
+                is ProseBlock.TextLine -> {
+                    val line = block.text
+                    val trimmedStart = line.trimStart()
+                    when {
+                        trimmedStart.startsWith("### ") -> ProseTextWithInlineMath(
+                            text = trimmedStart.removePrefix("### "),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            textColor = textColor,
+                            primaryColor = primaryColor,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        trimmedStart.startsWith("## ") -> ProseTextWithInlineMath(
+                            text = trimmedStart.removePrefix("## "),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            textColor = textColor,
+                            primaryColor = primaryColor,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        trimmedStart.startsWith("# ") -> ProseTextWithInlineMath(
+                            text = trimmedStart.removePrefix("# "),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            textColor = textColor,
+                            primaryColor = primaryColor,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") -> Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 4.dp),
+                        ) {
+                            Text("•", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = primaryColor)
+                            ProseTextWithInlineMath(
+                                text = trimmedStart.drop(2),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textColor = textColor,
+                                primaryColor = primaryColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        else -> ProseTextWithInlineMath(
+                            text = line,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textColor = textColor,
+                            primaryColor = primaryColor,
+                        )
+                    }
+                }
             }
         }
     }
@@ -446,7 +599,8 @@ fun OtherProjectsSection(strings: EverniaStrings, modifier: Modifier = Modifier)
                 border = everniaCardBorder(1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .clip(MaterialTheme.shapes.large)
+                    .everniaBounceClick(pressedScale = 0.96f) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(project.url)))
                     },
             ) {
@@ -567,7 +721,8 @@ fun EverniaFooter(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clickable {
+                    .clip(MaterialTheme.shapes.small)
+                    .everniaBounceClick(pressedScale = 0.93f) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://samirkumal.netlify.app")))
                     }
                     .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -582,7 +737,8 @@ fun EverniaFooter(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable {
+                        .clip(MaterialTheme.shapes.small)
+                        .everniaBounceClick(pressedScale = 0.92f) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://samirkumal.netlify.app")))
                         }
                         .padding(horizontal = 10.dp, vertical = 14.dp),
@@ -593,7 +749,8 @@ fun EverniaFooter(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable {
+                        .clip(MaterialTheme.shapes.small)
+                        .everniaBounceClick(pressedScale = 0.92f) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://kumalheritage.netlify.app")))
                         }
                         .padding(horizontal = 10.dp, vertical = 14.dp),
@@ -604,7 +761,8 @@ fun EverniaFooter(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable {
+                        .clip(MaterialTheme.shapes.small)
+                        .everniaBounceClick(pressedScale = 0.92f) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://youtube.com/@elexor_ff?si=BwzbH6DzTaKVO9DH")))
                         }
                         .padding(horizontal = 10.dp, vertical = 14.dp),

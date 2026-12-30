@@ -1,6 +1,14 @@
 package com.example.data
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -41,6 +49,64 @@ object MusicCatalogService {
     private const val PREFS = "evernia_music_prefs"
     private const val KEY_SAVED = "saved_tracks_json"
     private const val MIN_FULL_TRACK_SECONDS = 40L
+    private const val DOWNLOAD_CHANNEL_ID = "evernia_music_downloads"
+
+    private fun ensureDownloadChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                DOWNLOAD_CHANNEL_ID,
+                "Music Downloads",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Live percentage progress for offline song downloads"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun canPostNotif(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun updateDownloadNotification(
+        context: Context,
+        notifId: Int,
+        title: String,
+        percent: Int,
+        done: Boolean = false,
+        failed: Boolean = false,
+    ) {
+        if (!canPostNotif(context)) return
+        ensureDownloadChannel(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title.take(60))
+            .setOnlyAlertOnce(true)
+        when {
+            failed -> builder
+                .setContentText("Download failed")
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setProgress(0, 0, false)
+            done -> builder
+                .setContentText("Downloaded 100% • Saved offline")
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setProgress(0, 0, false)
+            percent >= 0 -> builder
+                .setContentText("Downloading… $percent%")
+                .setOngoing(true)
+                .setProgress(100, percent.coerceIn(0, 100), false)
+            else -> builder
+                .setContentText("Downloading…")
+                .setOngoing(true)
+                .setProgress(100, 0, true)
+        }
+        runCatching { nm.notify(notifId, builder.build()) }
+    }
 
     private val fallbackAudiusHosts = listOf(
         "https://discoveryprovider.audius.co",
@@ -165,9 +231,14 @@ object MusicCatalogService {
     fun offlineDir(context: Context): File = File(context.filesDir, "offline_music").apply { mkdirs() }
 
     /**
-     * Downloads a full-length open stream for offline listening inside EVERNIA WORLD.
+     * Downloads a full-length open stream for offline listening inside EVERNIA WORLD
+     * with live percentage progress callbacks and a silent system notification bar.
      */
-    suspend fun downloadTrackForOffline(context: Context, track: MusicTrack): Result<MusicTrack> =
+    suspend fun downloadTrackForOffline(
+        context: Context,
+        track: MusicTrack,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
+    ): Result<MusicTrack> =
         withContext(Dispatchers.IO) {
             if (track.previewUrl.isBlank()) {
                 return@withContext Result.failure(Exception("No downloadable audio stream for this track."))
@@ -175,7 +246,10 @@ object MusicCatalogService {
             if (!track.isFullTrack) {
                 return@withContext Result.failure(Exception("Only full-length songs can be saved offline."))
             }
+            val notifId = 44000 + (track.id.hashCode() and 0x0FFF)
             try {
+                updateDownloadNotification(context, notifId, track.title, 0)
+                withContext(Dispatchers.Main) { onProgress(0, 0L, -1L) }
                 val safeId = track.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
                 val req = Request.Builder()
                     .url(track.previewUrl)
@@ -183,6 +257,7 @@ object MusicCatalogService {
                     .build()
                 val target = client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
+                        updateDownloadNotification(context, notifId, track.title, 0, failed = true)
                         return@withContext Result.failure(Exception("Download failed (HTTP ${resp.code})"))
                     }
                     val contentType = resp.header("Content-Type").orEmpty().lowercase()
@@ -192,10 +267,47 @@ object MusicCatalogService {
                         contentType.contains("wav") -> "wav"
                         else -> "mp3"
                     }
+                    val body = resp.body
+                        ?: run {
+                            updateDownloadNotification(context, notifId, track.title, 0, failed = true)
+                            return@withContext Result.failure(Exception("Empty audio response"))
+                        }
+                    val totalBytes = body.contentLength()
                     val file = File(offlineDir(context), "$safeId.$ext")
-                    val stream = resp.body?.byteStream()
-                        ?: return@withContext Result.failure(Exception("Empty audio response"))
-                    FileOutputStream(file).use { out -> stream.copyTo(out) }
+                    val buf = ByteArray(8192)
+                    var readTotal = 0L
+                    var lastPercent = -2
+                    var lastEmitMs = 0L
+                    body.byteStream().use { input ->
+                        FileOutputStream(file).use { out ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                out.write(buf, 0, read)
+                                readTotal += read
+                                val now = System.currentTimeMillis()
+                                val percent = if (totalBytes > 0L) {
+                                    ((readTotal * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                                } else {
+                                    -1
+                                }
+                                if (percent != lastPercent || now - lastEmitMs >= 160L) {
+                                    lastPercent = percent
+                                    lastEmitMs = now
+                                    updateDownloadNotification(context, notifId, track.title, percent)
+                                    val emitPct = percent
+                                    val emitRead = readTotal
+                                    val emitTotal = totalBytes
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(emitPct, emitRead, emitTotal)
+                                    }
+                                }
+                            }
+                            out.flush()
+                        }
+                    }
+                    withContext(Dispatchers.Main) { onProgress(100, readTotal, readTotal) }
+                    updateDownloadNotification(context, notifId, track.title, 100, done = true)
                     file
                 }
                 val saved = track.copy(localPath = target.absolutePath, source = "offline", isFullTrack = true)
@@ -203,6 +315,7 @@ object MusicCatalogService {
                 saveOfflineMetadata(context, listOf(saved) + current)
                 Result.success(saved)
             } catch (e: Exception) {
+                updateDownloadNotification(context, notifId, track.title, 0, failed = true)
                 Result.failure(Exception(e.message ?: "Could not save audio offline."))
             }
         }

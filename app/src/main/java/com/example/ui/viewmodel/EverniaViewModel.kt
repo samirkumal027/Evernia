@@ -177,11 +177,29 @@ class EverniaViewModel(
     val remoteBooksState: StateFlow<UiState<List<LibraryBookDoc>>> =
         observeOrEmpty(true, { repository.observePublishedBooks() }, "library books")
 
+    // --- Public Read-Only Streams (Available to Guests & Signed-in Users; Writes Stay Auth-Gated) ---
+    private fun <T> observePublicOrEmpty(
+        source: () -> kotlinx.coroutines.flow.Flow<List<T>>,
+        fallbackLabel: String,
+    ): StateFlow<UiState<List<T>>> {
+        return source()
+            .map<List<T>, UiState<List<T>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                emit(UiState.Error(root.message ?: "Failed to load $fallbackLabel"))
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    }
+
     val announcementsState: StateFlow<UiState<List<Announcement>>> =
-        observeOrEmpty(true, { repository.observeAnnouncements() }, "announcements")
+        observePublicOrEmpty({ repository.observeAnnouncements() }, "announcements")
 
     val communityPostsState: StateFlow<UiState<List<CommunityPost>>> =
-        observeOrEmpty(true, { repository.observeCommunityPosts() }, "community posts")
+        observePublicOrEmpty({ repository.observeCommunityPosts() }, "community posts")
 
     val notificationsState: StateFlow<UiState<List<com.example.data.CommunityNotification>>> =
         observeOrEmpty(true, { repository.observeNotifications() }, "notifications")
@@ -877,7 +895,7 @@ class EverniaViewModel(
         viewModelScope.launch {
             val cleanLink = externalVideoUrl.trim()
             if (cleanLink.isNotBlank() && !cleanLink.startsWith("https://", ignoreCase = true)) {
-                val msg = "Please enter a valid https:// video link."
+                val msg = "Please enter a valid https:// link."
                 showBanner(msg)
                 onDone(false, msg)
                 return@launch
@@ -1020,7 +1038,7 @@ class EverniaViewModel(
     }
 
     fun observePostLikes(postId: String): kotlinx.coroutines.flow.Flow<Set<String>> {
-        if (signedInUid.isNullOrBlank() || postId.isBlank()) {
+        if (postId.isBlank()) {
             return kotlinx.coroutines.flow.flowOf(emptySet())
         }
         return repository.observePostLikes(postId).catch { emit(emptySet()) }
@@ -1072,7 +1090,7 @@ class EverniaViewModel(
     }
 
     fun observePostComments(postId: String): kotlinx.coroutines.flow.Flow<List<com.example.data.CommunityComment>> {
-        if (signedInUid.isNullOrBlank() || postId.isBlank()) {
+        if (postId.isBlank()) {
             return kotlinx.coroutines.flow.flowOf(emptyList())
         }
         return repository.observePostComments(postId).catch { emit(emptyList()) }
@@ -1149,6 +1167,96 @@ class EverniaViewModel(
     fun deleteNotification(notifId: String) {
         if (signedInUid.isNullOrBlank()) return
         viewModelScope.launch { repository.deleteNotification(notifId) }
+    }
+
+    // --- Follow & 1-to-1 Direct Messages ---
+    fun observeFollowing(): kotlinx.coroutines.flow.Flow<Set<String>> =
+        if (signedInUid.isNullOrBlank()) kotlinx.coroutines.flow.flowOf(emptySet())
+        else repository.observeFollowing()
+
+    fun observeDirectChats(): kotlinx.coroutines.flow.Flow<List<com.example.data.DirectChat>> =
+        if (signedInUid.isNullOrBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
+        else repository.observeDirectChats()
+
+    fun observeDirectMessages(peerUserId: String): kotlinx.coroutines.flow.Flow<List<com.example.data.DirectMessage>> =
+        if (signedInUid.isNullOrBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
+        else repository.observeDirectMessages(peerUserId)
+
+    fun toggleFollowUser(targetUserId: String, targetName: String, currentlyFollowing: Boolean) {
+        if (signedInUid.isNullOrBlank()) {
+            showBanner("Sign in with Google to follow creators.")
+            return
+        }
+        val myName = userDisplayName.ifBlank { "Member" }
+        viewModelScope.launch {
+            if (currentlyFollowing) {
+                repository.unfollowUser(targetUserId)
+                    .onSuccess { showBanner("Unfollowed $targetName") }
+                    .onFailure { showBanner(it.message ?: "Could not unfollow.") }
+            } else {
+                repository.followUser(targetUserId, targetName)
+                    .onSuccess {
+                        showBanner("Following $targetName!")
+                        repository.createNotification(
+                            targetUserId = targetUserId,
+                            actorName = myName,
+                            type = "follow",
+                            postId = "profile_${signedInUid.orEmpty().take(24)}",
+                            postTitle = "New Follower",
+                            message = "$myName started following you!",
+                        )
+                    }
+                    .onFailure { showBanner(it.message ?: "Could not follow user.") }
+            }
+        }
+    }
+
+    fun sendDirectMessage(
+        peerUserId: String,
+        peerName: String,
+        text: String,
+        onDone: (Boolean, String?) -> Unit = { _, _ -> },
+    ) {
+        if (signedInUid.isNullOrBlank()) {
+            val msg = "Sign in with Google to send direct messages."
+            showBanner(msg)
+            onDone(false, msg)
+            return
+        }
+        val clean = text.trim()
+        if (clean.isBlank()) {
+            onDone(false, "Write a message first.")
+            return
+        }
+        val myName = userDisplayName.ifBlank { "Member" }
+        viewModelScope.launch {
+            val safety = com.example.data.ContentSafetyModerator.verifyCommentSafety(clean)
+            if (!safety.allowed) {
+                showBanner(safety.reason)
+                onDone(false, safety.reason)
+                return@launch
+            }
+            repository.sendDirectMessage(
+                peerUserId = peerUserId,
+                peerName = peerName,
+                myName = myName,
+                text = clean,
+            ).onSuccess {
+                repository.createNotification(
+                    targetUserId = peerUserId,
+                    actorName = myName,
+                    type = "message",
+                    postId = "dm_${signedInUid.orEmpty().take(24)}",
+                    postTitle = "Direct Message",
+                    message = "$myName sent you a message: ${clean.take(80)}",
+                )
+                onDone(true, null)
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not send message."
+                showBanner(msg)
+                onDone(false, msg)
+            }
+        }
     }
 
     fun downloadCommunityMedia(

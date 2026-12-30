@@ -64,6 +64,8 @@ import com.example.ui.components.EverniaFooter
 import com.example.ui.components.EverniaLogoMark
 import com.example.ui.components.KumalChatLogoMark
 import com.example.ui.components.departmentIcon
+import com.example.ui.theme.EverniaAnimatedReveal
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.theme.everniaCardBorder
 import com.example.ui.viewmodel.EverniaViewModel
 
@@ -130,7 +132,8 @@ fun HomeDashboardScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .clickable { onOpenProfile() }
+                        .clip(CircleShape)
+                        .everniaBounceClick(pressedScale = 0.90f) { onOpenProfile() }
                         .padding(6.dp)
                         .testTag("home_avatar"),
                 ) {
@@ -148,7 +151,8 @@ fun HomeDashboardScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenProfile() },
+                        .clip(MaterialTheme.shapes.medium)
+                        .everniaBounceClick { onOpenProfile() },
                 ) {
                     Text(
                         text = strings.guestModeBanner,
@@ -162,6 +166,7 @@ fun HomeDashboardScreen(
 
         // Hero Banner & Kumal AI Command Bar
         item {
+            EverniaAnimatedReveal(delayMillis = 0) {
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -214,7 +219,8 @@ fun HomeDashboardScreen(
                             border = everniaCardBorder(1.25.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenChat(null) }
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.97f) { onOpenChat(null) }
                                 .testTag("home_command_bar"),
                         ) {
                             Row(
@@ -258,10 +264,12 @@ fun HomeDashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // Featured Spotlight: Daily Newspaper, Education Hub, Coding Lab, Clock & Alarm, Music Studio
         item {
+            EverniaAnimatedReveal(delayMillis = 60) {
             val dailyNewsTool = EverniaCatalog.allTools.firstOrNull { it.id == "daily_newspaper" }
             val codingTool = EverniaCatalog.allTools.firstOrNull { it.id == "ai_coder" }
             val clockTool = EverniaCatalog.allTools.firstOrNull { it.id == "clock_alarm" }
@@ -277,7 +285,8 @@ fun HomeDashboardScreen(
                         border = everniaCardBorder(1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenTool(dailyNewsTool) }
+                            .clip(MaterialTheme.shapes.extraLarge)
+                            .everniaBounceClick(pressedScale = 0.96f) { onOpenTool(dailyNewsTool) }
                             .testTag("home_daily_newspaper_card"),
                     ) {
                         Row(
@@ -334,7 +343,8 @@ fun HomeDashboardScreen(
                             border = everniaCardBorder(1.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onOpenDepartment(eduDept) }
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.94f) { onOpenDepartment(eduDept) }
                                 .testTag("home_education_hub_card"),
                         ) {
                             Row(
@@ -357,7 +367,8 @@ fun HomeDashboardScreen(
                             border = everniaCardBorder(1.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onOpenTool(codingTool) }
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.94f) { onOpenTool(codingTool) }
                                 .testTag("home_coding_lab_card"),
                         ) {
                             Row(
@@ -387,7 +398,8 @@ fun HomeDashboardScreen(
                             border = everniaCardBorder(1.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onOpenTool(clockTool) }
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.94f) { onOpenTool(clockTool) }
                                 .testTag("home_clock_alarm_card"),
                         ) {
                             Row(
@@ -410,7 +422,8 @@ fun HomeDashboardScreen(
                             border = everniaCardBorder(1.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onOpenTool(musicTool) }
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.94f) { onOpenTool(musicTool) }
                                 .testTag("home_music_studio_card"),
                         ) {
                             Row(
@@ -427,6 +440,7 @@ fun HomeDashboardScreen(
                         }
                     }
                 }
+            }
             }
         }
 
@@ -467,7 +481,8 @@ fun HomeDashboardScreen(
                                 border = everniaCardBorder(1.dp),
                                 modifier = Modifier
                                     .width(156.dp)
-                                    .clickable { onOpenTool(tool) },
+                                    .clip(MaterialTheme.shapes.large)
+                                    .everniaBounceClick(pressedScale = 0.94f) { onOpenTool(tool) },
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(tool.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -482,6 +497,7 @@ fun HomeDashboardScreen(
 
         // Primary 12 Category Grid (2 columns inside LazyColumn item)
         item {
+            EverniaAnimatedReveal(delayMillis = 120) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -494,7 +510,8 @@ fun HomeDashboardScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .clickable { onOpenAllDepartments() }
+                            .clip(MaterialTheme.shapes.small)
+                            .everniaBounceClick(pressedScale = 0.92f) { onOpenAllDepartments() }
                             .padding(8.dp),
                     )
                 }
@@ -508,7 +525,8 @@ fun HomeDashboardScreen(
                                 border = everniaCardBorder(1.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { onOpenDepartment(dept) }
+                                    .clip(MaterialTheme.shapes.large)
+                                    .everniaBounceClick(pressedScale = 0.94f) { onOpenDepartment(dept) }
                                     .testTag("dept_card_${dept.id}"),
                             ) {
                                 Column(
@@ -557,6 +575,7 @@ fun HomeDashboardScreen(
                         if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+            }
             }
         }
 

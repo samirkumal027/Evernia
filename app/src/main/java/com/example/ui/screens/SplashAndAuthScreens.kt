@@ -11,12 +11,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -27,9 +30,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -203,39 +213,44 @@ fun EverniaWelcomeAuthScreen(
                 )
         )
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .safeDrawingPadding(),
         ) {
-            Spacer(Modifier.height(36.dp))
-            EverniaLogoMark(size = 84.dp)
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = strings.welcomeTitle,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = strings.welcomeSubtitle,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = strings.tagline,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(28.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                EverniaLogoMark(size = 84.dp)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = strings.welcomeTitle,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = strings.welcomeSubtitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = strings.tagline,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(24.dp))
 
-            Surface(
+                Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = everniaCardBorder(1.dp),
@@ -410,7 +425,7 @@ fun EverniaWelcomeAuthScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
             Text(
                 text = strings.designedBy,
                 style = MaterialTheme.typography.bodySmall,
@@ -421,6 +436,306 @@ fun EverniaWelcomeAuthScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+        }
+    }
+}
+
+/**
+ * ChatGPT-style onboarding screen shown once after a user signs in with Google,
+ * collecting Real Name, unique Username, and Date of Birth before entering the app.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EverniaProfileSetupScreen(
+    initialRealName: String,
+    initialEmail: String,
+    initialPhotoUrl: String,
+    claimedUsernames: Set<String> = emptySet(),
+    isSaving: Boolean = false,
+    externalError: String? = null,
+    onComplete: (realName: String, username: String, dob: String) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var realName by remember(initialRealName) { mutableStateOf(initialRealName.trim().take(60)) }
+    val suggestedFromName = remember(initialRealName) {
+        val base = initialRealName.lowercase().replace(Regex("[^a-z0-9]"), "").take(18)
+        if (base.length >= 3) base else ""
+    }
+    var username by remember(suggestedFromName) { mutableStateOf(suggestedFromName) }
+    var dobText by remember { mutableStateOf("") }
+    var dobMillis by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var usernameError by remember { mutableStateOf<String?>(null) }
+    var dobError by remember { mutableStateOf<String?>(null) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val dateFormatter = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                EverniaLogoMark(size = 64.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Tell us about you",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Complete your profile to continue to EVERNIA WORLD.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(22.dp))
+
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = everniaCardBorder(1.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        EverniaAvatar(
+                            photoUrl = initialPhotoUrl,
+                            displayName = realName.ifBlank { username },
+                            size = 64.dp,
+                        )
+                        if (initialEmail.isNotBlank()) {
+                            Text(
+                                text = initialEmail,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = realName,
+                            onValueChange = {
+                                realName = it.take(60)
+                                nameError = null
+                            },
+                            label = { Text("Real Name *") },
+                            placeholder = { Text("Enter your full name") },
+                            singleLine = true,
+                            isError = nameError != null,
+                            supportingText = nameError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_real_name_input"),
+                        )
+
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = {
+                                username = it.take(36)
+                                usernameError = null
+                                suggestions = emptyList()
+                            },
+                            label = { Text("Username *") },
+                            placeholder = { Text("e.g., samir_k, alex24") },
+                            singleLine = true,
+                            isError = usernameError != null,
+                            supportingText = {
+                                Text(
+                                    usernameError ?: "Unique handle (case-insensitive)",
+                                    color = if (usernameError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_username_input"),
+                        )
+
+                        if (suggestions.isNotEmpty()) {
+                            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Try one of these available usernames:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    suggestions.forEach { suggestion ->
+                                        AssistChip(
+                                            onClick = {
+                                                username = suggestion
+                                                usernameError = null
+                                                suggestions = emptyList()
+                                            },
+                                            label = { Text(suggestion) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showDatePicker = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .testTag("onboarding_dob_button"),
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (dobText.isBlank()) "Select Date of Birth (DOB) *" else "DOB: $dobText",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Start,
+                            )
+                        }
+                        if (dobError != null) {
+                            Text(
+                                text = dobError!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        if (!externalError.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = externalError,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Your name and date of birth personalize EVERNIA WORLD and are kept private.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+
+                        Button(
+                            onClick = {
+                                var ok = true
+                                val cleanReal = realName.trim()
+                                if (cleanReal.length < 2) {
+                                    nameError = "Please enter your real name."
+                                    ok = false
+                                }
+                                val validationErr = com.example.data.UsernameRules.validate(username)
+                                if (validationErr != null) {
+                                    usernameError = validationErr
+                                    suggestions = emptyList()
+                                    ok = false
+                                } else {
+                                    val normKey = com.example.data.UsernameRules.normalizeKey(username)
+                                    val taken = claimedUsernames.map { com.example.data.UsernameRules.normalizeKey(it) }.toSet()
+                                    if (normKey in taken) {
+                                        usernameError = "Username \"${username.trim()}\" is already taken."
+                                        suggestions = com.example.data.UsernameRules.generateSuggestions(username, taken)
+                                        ok = false
+                                    }
+                                }
+                                val pickedMs = dobMillis
+                                if (pickedMs == null || dobText.isBlank()) {
+                                    dobError = "Please select your date of birth."
+                                    ok = false
+                                } else {
+                                    val nowCal = java.util.Calendar.getInstance()
+                                    val dobCal = java.util.Calendar.getInstance().apply { timeInMillis = pickedMs }
+                                    val age = nowCal.get(java.util.Calendar.YEAR) - dobCal.get(java.util.Calendar.YEAR) -
+                                        if (nowCal.get(java.util.Calendar.DAY_OF_YEAR) < dobCal.get(java.util.Calendar.DAY_OF_YEAR)) 1 else 0
+                                    if (pickedMs > System.currentTimeMillis() || age < 5 || age > 120) {
+                                        dobError = "Please select a valid date of birth."
+                                        ok = false
+                                    }
+                                }
+                                if (ok) {
+                                    onComplete(cleanReal, username.trim(), dobText)
+                                }
+                            },
+                            enabled = !isSaving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("onboarding_continue_button"),
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Saving…")
+                            } else {
+                                Text("Continue", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        TextButton(onClick = onSignOut, enabled = !isSaving) {
+                            Text("Use a different Google account")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = dobMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val selected = pickerState.selectedDateMillis
+                    if (selected != null) {
+                        dobMillis = selected
+                        dobText = dateFormatter.format(java.util.Date(selected))
+                        dobError = null
+                    }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 }

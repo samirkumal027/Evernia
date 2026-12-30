@@ -199,6 +199,49 @@ data class CommunityNotification(
 
 @Keep
 @IgnoreExtraProperties
+data class FollowingEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val targetUserId: String = "",
+    val targetName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DirectChat(
+    @DocumentId val id: String = "",
+    val participants: List<String> = emptyList(),
+    val peerAName: String = "",
+    val peerBName: String = "",
+    val lastMessage: String = "",
+    val lastSenderId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    fun otherUserId(myUid: String): String =
+        participants.firstOrNull { it != myUid }.orEmpty()
+
+    fun otherUserName(myUid: String): String {
+        val sorted = participants
+        if (sorted.size < 2) return "Member"
+        return if (sorted[0] == myUid) peerBName.ifBlank { "Member" } else peerAName.ifBlank { "Member" }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DirectMessage(
+    @DocumentId val id: String = "",
+    val participants: List<String> = emptyList(),
+    val senderId: String = "",
+    val senderName: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CommunityReport(
     @DocumentId val id: String = "",
     val userId: String = "",

@@ -8,6 +8,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -91,6 +103,7 @@ import com.example.ui.components.FloatingMusicDiscOverlay
 import com.example.ui.screens.AllDepartmentsScreen
 import com.example.ui.screens.CommunityFeedTool
 import com.example.ui.screens.DepartmentDetailScreen
+import com.example.ui.screens.EverniaProfileSetupScreen
 import com.example.ui.screens.EverniaSplashScreen
 import com.example.ui.screens.EverniaWelcomeAuthScreen
 import com.example.ui.screens.HomeDashboardScreen
@@ -100,7 +113,9 @@ import com.example.ui.screens.PortalsScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.ToolRunnerScreen
 import com.example.ui.screens.WakeUpAlarmGuardDialog
+import com.example.ui.theme.EverniaMotion
 import com.example.ui.theme.EverniaWorldTheme
+import com.example.ui.theme.everniaPopScale
 import com.example.ui.viewmodel.EverniaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -157,6 +172,17 @@ private enum class MainTab(
     DEPTS("depts", Icons.Filled.GridView, Icons.Outlined.GridView),
     MARKET("market", Icons.Filled.Storefront, Icons.Outlined.Storefront),
     COMMUNITY("community", Icons.Filled.Forum, Icons.Outlined.Forum),
+}
+
+private enum class RootStage { SPLASH, AUTH, PROFILE_SETUP, WORKSPACE }
+
+private sealed interface ShellDestination {
+    val isOverlay: Boolean get() = false
+    data class Tab(val tab: MainTab) : ShellDestination
+    data object Account : ShellDestination { override val isOverlay = true }
+    data class Tool(val tool: ToolInfo) : ShellDestination { override val isOverlay = true }
+    data class Dept(val department: DepartmentInfo) : ShellDestination { override val isOverlay = true }
+    data object Search : ShellDestination { override val isOverlay = true }
 }
 
 private data class NetworkUiState(
@@ -264,14 +290,25 @@ private fun EverniaWorldRoot() {
         isRtl = com.example.app.AppLanguage.fromCode(prefs.language).isRtl,
         reducedMotion = prefs.reducedMotion,
     ) {
-        when {
-            showSplash -> {
-                EverniaSplashScreen(
-                    strings = strings,
-                    onFinished = { showSplash = false },
-                )
-            }
-            currentUser == null && !prefs.guestMode -> {
+        val stage = when {
+            showSplash -> RootStage.SPLASH
+            currentUser == null && !prefs.guestMode -> RootStage.AUTH
+            currentUser != null && currentUser!!.uid !in prefs.completedProfileUids -> RootStage.PROFILE_SETUP
+            else -> RootStage.WORKSPACE
+        }
+        AnimatedContent(
+            targetState = stage,
+            transitionSpec = { EverniaMotion.rootCrossfade(reducedMotion = prefs.reducedMotion) },
+            label = "evernia_root_stage",
+        ) { targetStage ->
+            when (targetStage) {
+                RootStage.SPLASH -> {
+                    EverniaSplashScreen(
+                        strings = strings,
+                        onFinished = { showSplash = false },
+                    )
+                }
+                RootStage.AUTH -> {
                 EverniaWelcomeAuthScreen(
                     strings = strings,
                     claimedUsernames = prefs.claimedUsernames,
@@ -283,12 +320,62 @@ private fun EverniaWorldRoot() {
                         scope.launch { prefsManager.setGuestSession(name, photoUri) }
                     },
                 )
-            }
-            else -> {
+                }
+                RootStage.PROFILE_SETUP -> {
+                    val user = currentUser ?: return@AnimatedContent
+                var savingProfile by remember(user.uid) { mutableStateOf(false) }
+                var profileError by remember(user.uid) { mutableStateOf<String?>(null) }
+                EverniaProfileSetupScreen(
+                    initialRealName = user.displayName.orEmpty(),
+                    initialEmail = user.email.orEmpty(),
+                    initialPhotoUrl = user.photoUrl?.toString().orEmpty(),
+                    claimedUsernames = prefs.claimedUsernames,
+                    isSaving = savingProfile,
+                    externalError = profileError,
+                    onComplete = { realName, username, dob ->
+                        savingProfile = true
+                        profileError = null
+                        scope.launch {
+                            val repo = EverniaRepository(context.applicationContext)
+                            runCatching {
+                                repo.ensureUserProfile(
+                                    displayName = username,
+                                    email = user.email.orEmpty(),
+                                    photoUrl = user.photoUrl?.toString().orEmpty(),
+                                )
+                                repo.claimUniqueUsername(username)
+                            }
+                            prefsManager.saveCompletedUserProfile(
+                                uid = user.uid,
+                                realName = realName,
+                                username = username,
+                                dob = dob,
+                            )
+                            savingProfile = false
+                        }
+                    },
+                    onSignOut = {
+                        signOutUser(
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onSignOutComplete = {
+                                currentUser = null
+                                scope.launch { prefsManager.clearGuestSession() }
+                            },
+                        )
+                    },
+                )
+                }
+                RootStage.WORKSPACE -> {
                 val uid = currentUser?.uid
                 val isGuest = currentUser == null && prefs.guestMode
                 val scopeKey = uid ?: "guest_session"
-                val displayName = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: prefs.guestName
+                val displayName = when {
+                    isGuest -> prefs.guestName
+                    prefs.userHandle.isNotBlank() -> prefs.userHandle
+                    !currentUser?.displayName.isNullOrBlank() -> currentUser!!.displayName!!
+                    else -> prefs.userRealName
+                }
                 val photoUrl = currentUser?.photoUrl?.toString().orEmpty().ifBlank { prefs.guestPhotoUri }
                 val isAdmin = isAuthorizedAdmin(currentUser?.email, currentUser?.isEmailVerified == true)
 
@@ -334,6 +421,7 @@ private fun EverniaWorldRoot() {
                             }
                         },
                     )
+                }
                 }
             }
         }
@@ -449,6 +537,14 @@ private fun EverniaWorkspaceShell(
 
     val hasOverlay = showAccount || selectedTool != null || selectedDept != null || showSearch
 
+    val currentDestination: ShellDestination = when {
+        showAccount -> ShellDestination.Account
+        selectedTool != null -> ShellDestination.Tool(selectedTool!!)
+        selectedDept != null -> ShellDestination.Dept(selectedDept!!)
+        showSearch -> ShellDestination.Search
+        else -> ShellDestination.Tab(activeTab)
+    }
+
     CompositionLocalProvider(
         LocalIsOnline provides isOnline,
         LocalIsCheckingNetwork provides networkState.isChecking,
@@ -460,7 +556,17 @@ private fun EverniaWorkspaceShell(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (!useRail && !hasOverlay) {
+                AnimatedVisibility(
+                    visible = !useRail && !hasOverlay,
+                    enter = slideInVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it },
+                    ) + fadeIn(tween(180)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        targetOffsetY = { it },
+                    ) + fadeOut(tween(140)),
+                ) {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         MainTab.entries.forEach { tab ->
                             val selected = activeTab == tab
@@ -471,6 +577,7 @@ private fun EverniaWorkspaceShell(
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                         contentDescription = tabLabel(tab),
+                                        modifier = Modifier.everniaPopScale(selected, activeScale = 1.18f),
                                     )
                                 },
                                 label = { Text(tabLabel(tab), maxLines = 1) },
@@ -486,7 +593,17 @@ private fun EverniaWorkspaceShell(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (useRail && !hasOverlay) {
+                AnimatedVisibility(
+                    visible = useRail && !hasOverlay,
+                    enter = slideInHorizontally(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        initialOffsetX = { -it },
+                    ) + fadeIn(tween(180)),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        targetOffsetX = { -it },
+                    ) + fadeOut(tween(140)),
+                ) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         Spacer(Modifier.weight(1f))
                         MainTab.entries.forEach { tab ->
@@ -498,6 +615,7 @@ private fun EverniaWorkspaceShell(
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                         contentDescription = tabLabel(tab),
+                                        modifier = Modifier.everniaPopScale(selected, activeScale = 1.18f),
                                     )
                                 },
                                 label = { Text(tabLabel(tab)) },
@@ -516,7 +634,11 @@ private fun EverniaWorkspaceShell(
                         )
                     }
 
-                    if (!isOnline) {
+                    AnimatedVisibility(
+                        visible = !isOnline,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                    ) {
                         OfflineBannerBar(
                             message = "${strings.offlineBanner} Turn on Wi-Fi or mobile data.",
                             isChecking = networkState.isChecking,
@@ -525,92 +647,130 @@ private fun EverniaWorkspaceShell(
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when {
-                            showAccount -> {
-                                PortalsScreen(
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    isGuest = isGuest,
-                                    onGoogleSuccess = onGoogleUpgradeSuccess,
-                                    onSignOut = onSignOut,
-                                    onBack = { showAccount = false },
-                                )
-                            }
-                            selectedTool != null -> {
-                                ToolRunnerScreen(
-                                    tool = selectedTool!!,
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    isGuest = isGuest,
-                                    onBack = { selectedTool = null },
-                                    onOpenChat = openChatWithPrompt,
-                                )
-                            }
-                            selectedDept != null -> {
-                                DepartmentDetailScreen(
-                                    department = selectedDept!!,
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    onBack = { selectedDept = null },
-                                    onOpenTool = openTool,
-                                )
-                            }
-                            showSearch -> {
-                                SearchScreen(
-                                    viewModel = viewModel,
-                                    onBack = { showSearch = false },
-                                    onOpenTool = openTool,
-                                    onOpenDepartment = { dept ->
-                                        showSearch = false
-                                        selectedDept = dept
-                                    },
-                                    onAskKumal = openChatWithPrompt,
-                                )
-                            }
-                            activeTab == MainTab.HOME -> {
-                                HomeDashboardScreen(
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    displayName = if (isGuest) prefs.guestName else activeDisplayName.ifBlank { viewModel.userDisplayName },
-                                    photoUrl = if (isGuest) prefs.guestPhotoUri else viewModel.userPhotoUrl,
-                                    isGuest = isGuest,
-                                    onOpenChat = openChatWithPrompt,
-                                    onOpenSearch = { showSearch = true },
-                                    onOpenDepartment = { selectedDept = it },
-                                    onOpenTool = openTool,
-                                    onOpenProfile = { showAccount = true },
-                                    onOpenAllDepartments = { activeTab = MainTab.DEPTS },
-                                )
-                            }
-                            activeTab == MainTab.CHAT -> {
-                                KumalChatScreen(
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    initialPrompt = pendingChatPrompt,
-                                    onInitialPromptConsumed = { pendingChatPrompt = null },
-                                    isGuest = isGuest,
-                                )
-                            }
-                            activeTab == MainTab.DEPTS -> {
-                                AllDepartmentsScreen(
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    onSelectDepartment = { selectedDept = it },
-                                    onSelectTool = openTool,
-                                )
-                            }
-                            activeTab == MainTab.MARKET -> {
-                                MarketplaceScreen(
-                                    viewModel = viewModel,
-                                    strings = strings,
-                                    isGuest = isGuest,
-                                )
-                            }
-                            activeTab == MainTab.COMMUNITY -> {
-                                CommunityFeedTool(
-                                    viewModel = viewModel,
-                                    isGuest = isGuest,
-                                )
+                        AnimatedContent(
+                            targetState = currentDestination,
+                            contentKey = { dest ->
+                                when (dest) {
+                                    is ShellDestination.Tab -> "tab_${dest.tab.id}"
+                                    is ShellDestination.Account -> "overlay_account"
+                                    is ShellDestination.Tool -> "overlay_tool_${dest.tool.id}"
+                                    is ShellDestination.Dept -> "overlay_dept_${dest.department.id}"
+                                    is ShellDestination.Search -> "overlay_search"
+                                }
+                            },
+                            transitionSpec = {
+                                val reduced = prefs.reducedMotion
+                                when {
+                                    targetState is ShellDestination.Search || initialState is ShellDestination.Search ->
+                                        EverniaMotion.modalOverlayFadeSlide(reducedMotion = reduced)
+                                    targetState is ShellDestination.Tab && initialState is ShellDestination.Tab -> {
+                                        val forward = (targetState as ShellDestination.Tab).tab.ordinal >= (initialState as ShellDestination.Tab).tab.ordinal
+                                        EverniaMotion.screenOpenTransform(forward = forward, reducedMotion = reduced)
+                                    }
+                                    targetState.isOverlay && !initialState.isOverlay ->
+                                        EverniaMotion.overlayTransition(enteringOverlay = true, reducedMotion = reduced)
+                                    !targetState.isOverlay && initialState.isOverlay ->
+                                        EverniaMotion.overlayTransition(enteringOverlay = false, reducedMotion = reduced)
+                                    targetState is ShellDestination.Tool && initialState is ShellDestination.Dept ->
+                                        EverniaMotion.overlayTransition(enteringOverlay = true, reducedMotion = reduced)
+                                    targetState is ShellDestination.Dept && initialState is ShellDestination.Tool ->
+                                        EverniaMotion.overlayTransition(enteringOverlay = false, reducedMotion = reduced)
+                                    else ->
+                                        EverniaMotion.overlayTransition(enteringOverlay = true, reducedMotion = reduced)
+                                }
+                            },
+                            label = "evernia_shell_destination",
+                            modifier = Modifier.fillMaxSize(),
+                        ) { dest ->
+                            when (dest) {
+                                ShellDestination.Account -> {
+                                    PortalsScreen(
+                                        viewModel = viewModel,
+                                        strings = strings,
+                                        isGuest = isGuest,
+                                        onGoogleSuccess = onGoogleUpgradeSuccess,
+                                        onSignOut = onSignOut,
+                                        onBack = { showAccount = false },
+                                    )
+                                }
+                                is ShellDestination.Tool -> {
+                                    ToolRunnerScreen(
+                                        tool = dest.tool,
+                                        viewModel = viewModel,
+                                        strings = strings,
+                                        isGuest = isGuest,
+                                        onBack = { selectedTool = null },
+                                        onOpenChat = openChatWithPrompt,
+                                    )
+                                }
+                                is ShellDestination.Dept -> {
+                                    DepartmentDetailScreen(
+                                        department = dest.department,
+                                        viewModel = viewModel,
+                                        strings = strings,
+                                        onBack = { selectedDept = null },
+                                        onOpenTool = openTool,
+                                    )
+                                }
+                                ShellDestination.Search -> {
+                                    SearchScreen(
+                                        viewModel = viewModel,
+                                        onBack = { showSearch = false },
+                                        onOpenTool = openTool,
+                                        onOpenDepartment = { dept ->
+                                            showSearch = false
+                                            selectedDept = dept
+                                        },
+                                        onAskKumal = openChatWithPrompt,
+                                    )
+                                }
+                                is ShellDestination.Tab -> when (dest.tab) {
+                                    MainTab.HOME -> {
+                                        HomeDashboardScreen(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            displayName = if (isGuest) prefs.guestName else activeDisplayName.ifBlank { viewModel.userDisplayName },
+                                            photoUrl = if (isGuest) prefs.guestPhotoUri else viewModel.userPhotoUrl,
+                                            isGuest = isGuest,
+                                            onOpenChat = openChatWithPrompt,
+                                            onOpenSearch = { showSearch = true },
+                                            onOpenDepartment = { selectedDept = it },
+                                            onOpenTool = openTool,
+                                            onOpenProfile = { showAccount = true },
+                                            onOpenAllDepartments = { activeTab = MainTab.DEPTS },
+                                        )
+                                    }
+                                    MainTab.CHAT -> {
+                                        KumalChatScreen(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            initialPrompt = pendingChatPrompt,
+                                            onInitialPromptConsumed = { pendingChatPrompt = null },
+                                            isGuest = isGuest,
+                                        )
+                                    }
+                                    MainTab.DEPTS -> {
+                                        AllDepartmentsScreen(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onSelectDepartment = { selectedDept = it },
+                                            onSelectTool = openTool,
+                                        )
+                                    }
+                                    MainTab.MARKET -> {
+                                        MarketplaceScreen(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            isGuest = isGuest,
+                                        )
+                                    }
+                                    MainTab.COMMUNITY -> {
+                                        CommunityFeedTool(
+                                            viewModel = viewModel,
+                                            isGuest = isGuest,
+                                        )
+                                    }
+                                }
                             }
                         }
 

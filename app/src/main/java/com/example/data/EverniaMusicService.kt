@@ -5,11 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.MediaPlayer
@@ -294,6 +298,91 @@ class EverniaMusicService : Service() {
     private var currentArtworkBitmap: Bitmap? = null
     private var currentArtworkUrl: String = ""
 
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus: Boolean = false
+    private var resumeOnFocusGain: Boolean = false
+    private var noisyReceiverRegistered: Boolean = false
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && MusicPlayerController.state.value.isPlaying) {
+                pausePlayback(fromFocusLoss = false)
+            }
+        }
+    }
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                resumeOnFocusGain = false
+                if (MusicPlayerController.state.value.isPlaying) {
+                    pausePlayback(fromFocusLoss = true)
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                if (MusicPlayerController.state.value.isPlaying) {
+                    resumeOnFocusGain = true
+                    pausePlayback(fromFocusLoss = true)
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                runCatching { mediaPlayer?.setVolume(0.22f, 0.22f) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    resumePlayback()
+                }
+            }
+        }
+    }
+
+    private fun requestMusicAudioFocus(): Boolean {
+        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager).also { audioManager = it }
+            ?: return true
+        val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+                .also { audioFocusRequest = it }
+            am.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN,
+            )
+        }
+        hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return hasAudioFocus
+    }
+
+    private fun abandonMusicAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        }
+        hasAudioFocus = false
+    }
+
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
@@ -301,9 +390,14 @@ class EverniaMusicService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         MusicPlayerController.ensurePrefsLoaded(this)
         createNotificationChannel()
         initMediaSession()
+        runCatching {
+            registerReceiver(becomingNoisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            noisyReceiverRegistered = true
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -428,16 +522,24 @@ class EverniaMusicService : Service() {
                 sourcePathOrUri = source,
                 looping = track.source == "builtin" || MusicPlayerController.state.value.repeatMode == MusicRepeatMode.ONE,
                 onPrepared = { mp ->
+                    val granted = requestMusicAudioFocus()
                     val boost = MusicPlayerController.state.value.boostGainMb
                     runCatching { loudnessEnhancer?.release() }
                     loudnessEnhancer = WakeUpAudioSynth.attachLoudnessBoost(mp, boost)
                     val dur = mp.duration.coerceAtLeast(1)
-                    MusicPlayerController.updateState {
-                        it.copy(isPlaying = true, isBuffering = false, durationMs = dur, errorMessage = null)
+                    if (!granted) {
+                        runCatching { mp.pause() }
+                        MusicPlayerController.updateState {
+                            it.copy(isPlaying = false, isBuffering = false, durationMs = dur, errorMessage = null)
+                        }
+                    } else {
+                        MusicPlayerController.updateState {
+                            it.copy(isPlaying = true, isBuffering = false, durationMs = dur, errorMessage = null)
+                        }
+                        startProgressLoop()
                     }
                     updateMediaSessionMetadata(track, dur.toLong())
                     updateMediaSessionPlaybackState()
-                    startProgressLoop()
                     val sleepMin = MusicPlayerController.state.value.sleepMinutesSelected
                     if (sleepMin > 0 && sleepJob == null) {
                         startSleepCountdown(sleepMin)
@@ -474,7 +576,11 @@ class EverniaMusicService : Service() {
         if (MusicPlayerController.state.value.isPlaying) pausePlayback() else resumePlayback()
     }
 
-    private fun pausePlayback() {
+    private fun pausePlayback(fromFocusLoss: Boolean = false) {
+        if (!fromFocusLoss) {
+            resumeOnFocusGain = false
+            abandonMusicAudioFocus()
+        }
         runCatching { mediaPlayer?.pause() }
         MusicPlayerController.updateState { it.copy(isPlaying = false) }
         updateMediaSessionPlaybackState()
@@ -483,6 +589,8 @@ class EverniaMusicService : Service() {
 
     private fun resumePlayback() {
         checkMediaVolumeHint()
+        if (!requestMusicAudioFocus()) return
+        resumeOnFocusGain = false
         val mp = mediaPlayer
         if (mp != null) {
             runCatching {
@@ -762,6 +870,8 @@ class EverniaMusicService : Service() {
     private fun stopAndReleaseAll() {
         sleepJob?.cancel()
         artworkJob?.cancel()
+        resumeOnFocusGain = false
+        abandonMusicAudioFocus()
         releasePlayerOnly()
         MusicPlayerController.updateState {
             it.copy(
@@ -779,6 +889,10 @@ class EverniaMusicService : Service() {
     }
 
     override fun onDestroy() {
+        if (noisyReceiverRegistered) {
+            runCatching { unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
         stopAndReleaseAll()
         runCatching { mediaSession?.release() }
         mediaSession = null

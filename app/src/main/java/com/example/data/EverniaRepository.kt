@@ -32,14 +32,14 @@ class EverniaRepository(private val db: FirebaseFirestore) {
         auth.currentUser?.uid
             ?: throw IllegalStateException("Please sign in with Google to use cloud sync.")
 
-    private fun <T> Flow<T>.handleFirestoreStream(uid: String, path: String, op: OperationType): Flow<T> =
+    private fun <T> Flow<T>.handleFirestoreStream(uid: String?, path: String, op: OperationType): Flow<T> =
         catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val toLog = firestoreError ?: (error as? Exception)
-            if (toLog != null && auth.currentUser?.uid == uid) {
+            if (toLog != null && uid != null && auth.currentUser?.uid == uid) {
                 handleFirestoreError(toLog, op, path)
             }
             throw error
@@ -669,7 +669,7 @@ class EverniaRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeAnnouncements(): Flow<List<Announcement>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
         val path = "announcements"
         emitAll(
             db.collection("announcements")
@@ -684,7 +684,7 @@ class EverniaRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeCommunityPosts(): Flow<List<CommunityPost>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
         val path = "communityPosts"
         emitAll(
             db.collection("communityPosts")
@@ -808,7 +808,7 @@ class EverniaRepository(private val db: FirebaseFirestore) {
     }
 
     fun observePostLikes(postId: String): Flow<Set<String>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
         val path = "communityPosts/$postId/likes"
         emitAll(
             db.collection("communityPosts").document(postId).collection("likes")
@@ -843,7 +843,7 @@ class EverniaRepository(private val db: FirebaseFirestore) {
     }
 
     fun observePostComments(postId: String): Flow<List<CommunityComment>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
         val path = "communityPosts/$postId/comments"
         emitAll(
             db.collection("communityPosts").document(postId).collection("comments")
@@ -1147,6 +1147,172 @@ class EverniaRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Community Follow & 1-to-1 Direct Messages ---
+    fun directChatId(uidA: String, uidB: String): String =
+        listOf(uidA.trim(), uidB.trim()).sorted().joinToString("__")
+
+    fun observeFollowing(): Flow<Set<String>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/following"
+        emitAll(
+            db.collection("users").document(uid).collection("following")
+                .snapshots()
+                .map { snap -> snap.documents.map { it.id }.toSet() }
+                .handleFirestoreStream(uid, path, OperationType.LIST)
+        )
+    }
+
+    suspend fun followUser(targetUserId: String, targetName: String): Result<Unit> {
+        var path = "users"
+        return try {
+            val uid = requireUserId()
+            val cleanTarget = targetUserId.trim()
+            if (cleanTarget.isBlank() || cleanTarget == uid) {
+                return Result.failure(Exception("Cannot follow yourself."))
+            }
+            val ref = db.collection("users").document(uid).collection("following").document(cleanTarget)
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "targetUserId" to cleanTarget,
+                    "targetName" to targetName.trim().ifBlank { "Member" }.take(80),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unfollowUser(targetUserId: String): Result<Unit> {
+        var path = "users"
+        return try {
+            val uid = requireUserId()
+            val cleanTarget = targetUserId.trim()
+            val ref = db.collection("users").document(uid).collection("following").document(cleanTarget)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeDirectChats(): Flow<List<DirectChat>> = flow {
+        val uid = requireUserId()
+        val path = "directChats"
+        emitAll(
+            db.collection("directChats")
+                .whereArrayContains("participants", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(DirectChat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                }
+                .handleFirestoreStream(uid, path, OperationType.LIST)
+        )
+    }
+
+    fun observeDirectMessages(peerUserId: String): Flow<List<DirectMessage>> = flow {
+        val uid = requireUserId()
+        val cleanPeer = peerUserId.trim()
+        if (cleanPeer.isBlank() || cleanPeer == uid) {
+            emit(emptyList())
+            return@flow
+        }
+        val chatId = directChatId(uid, cleanPeer)
+        val path = "directChats/$chatId/messages"
+        emitAll(
+            db.collection("directChats").document(chatId).collection("messages")
+                .whereArrayContains("participants", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(DirectMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .handleFirestoreStream(uid, path, OperationType.LIST)
+        )
+    }
+
+    suspend fun sendDirectMessage(
+        peerUserId: String,
+        peerName: String,
+        myName: String,
+        text: String,
+    ): Result<Unit> {
+        var path = "directChats"
+        return try {
+            val uid = requireUserId()
+            val cleanPeer = peerUserId.trim()
+            val cleanText = text.trim().take(2000)
+            if (cleanPeer.isBlank() || cleanPeer == uid) {
+                return Result.failure(Exception("Cannot send a message to yourself."))
+            }
+            if (cleanText.isBlank()) {
+                return Result.failure(Exception("Message cannot be empty."))
+            }
+            val sorted = listOf(uid, cleanPeer).sorted()
+            val chatId = sorted.joinToString("__")
+            val chatRef = db.collection("directChats").document(chatId)
+            val msgRef = chatRef.collection("messages").document()
+            path = chatRef.path
+
+            val myCleanName = myName.trim().ifBlank { "Member" }.take(80)
+            val peerCleanName = peerName.trim().ifBlank { "Member" }.take(80)
+            val peerAName = if (sorted[0] == uid) myCleanName else peerCleanName
+            val peerBName = if (sorted[1] == uid) myCleanName else peerCleanName
+
+            val existing = chatRef.get().await()
+            if (!existing.exists()) {
+                chatRef.set(
+                    mapOf(
+                        "participants" to sorted,
+                        "peerAName" to peerAName,
+                        "peerBName" to peerBName,
+                        "lastMessage" to cleanText.take(500),
+                        "lastSenderId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                chatRef.update(
+                    mapOf(
+                        "peerAName" to peerAName,
+                        "peerBName" to peerBName,
+                        "lastMessage" to cleanText.take(500),
+                        "lastSenderId" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            path = msgRef.path
+            msgRef.set(
+                mapOf(
+                    "participants" to sorted,
+                    "senderId" to uid,
+                    "senderName" to myCleanName,
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

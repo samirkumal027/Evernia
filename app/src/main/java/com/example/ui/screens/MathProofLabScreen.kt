@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.MathNodeView
+import com.example.ui.components.parseMathExpression
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.everniaCardBorder
 import kotlin.random.Random
@@ -242,15 +244,38 @@ fun MathProofLabTool() {
                     )
                 }
 
-                Text(
-                    text = current.statement,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 26.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                val statementParts = remember(current.statement) {
+                    current.statement.split(Regex(""":\s+"""), limit = 2)
+                }
+                if (statementParts.size == 2 && (current.statement.contains("/") || current.statement.contains("²") || current.statement.contains("³") || current.statement.contains("θ"))) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = statementParts[0] + ":",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            MathNodeView(
+                                node = remember(statementParts[1]) { parseMathExpression(statementParts[1].trim()) },
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 18.sp,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = current.statement,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 26.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
@@ -294,16 +319,50 @@ fun MathProofLabTool() {
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp).horizontalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Text("Step-by-Step Solution", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = current.fullProof,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    lineHeight = 23.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            current.fullProof.lines().forEach { step ->
+                                val cleanStep = step.trim()
+                                if (cleanStep.isNotEmpty()) {
+                                    val looksLikeMath = cleanStep.startsWith("=") ||
+                                        cleanStep.contains("LHS") ||
+                                        cleanStep.contains("RHS") ||
+                                        cleanStep.contains("/") ||
+                                        cleanStep.contains("²") ||
+                                        cleanStep.contains("³") ||
+                                        cleanStep.contains("½")
+                                    if (looksLikeMath && !cleanStep.startsWith("Case ") && !cleanStep.startsWith("1.") && !cleanStep.startsWith("2.") && !cleanStep.startsWith("3.")) {
+                                        val parts = cleanStep.split(Regex("""\s{2,}Proved\.$"""))
+                                        val expr = parts[0].trim()
+                                        androidx.compose.foundation.layout.Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        ) {
+                                            MathNodeView(
+                                                node = remember(expr) { parseMathExpression(expr) },
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 15.5.sp,
+                                            )
+                                            if (cleanStep.endsWith("Proved.")) {
+                                                Text(
+                                                    "Proved ✓",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = cleanStep,
+                                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

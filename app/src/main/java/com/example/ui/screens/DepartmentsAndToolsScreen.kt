@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +66,10 @@ import com.example.data.DepartmentInfo
 import com.example.data.EverniaCatalog
 import com.example.data.ToolInfo
 import com.example.ui.components.departmentIcon
+import com.example.ui.theme.EverniaAnimatedReveal
+import com.example.ui.theme.EverniaMotion
+import com.example.ui.theme.LocalEverniaThemeExtras
+import com.example.ui.theme.everniaBounceClick
 import com.example.ui.theme.everniaCardBorder
 import com.example.ui.viewmodel.EverniaViewModel
 
@@ -143,7 +149,8 @@ fun AllDepartmentsScreen(
                             border = everniaCardBorder(1.dp),
                             modifier = Modifier
                                 .width(168.dp)
-                                .clickable { onSelectTool(tool) },
+                                .clip(MaterialTheme.shapes.large)
+                                .everniaBounceClick(pressedScale = 0.94f) { onSelectTool(tool) },
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -204,7 +211,8 @@ fun AllDepartmentsScreen(
                 border = everniaCardBorder(1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelectDepartment(dept) }
+                    .clip(MaterialTheme.shapes.large)
+                    .everniaBounceClick(pressedScale = 0.96f) { onSelectDepartment(dept) }
                     .testTag("dept_row_${dept.id}"),
             ) {
                 Row(
@@ -350,7 +358,8 @@ fun DepartmentDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
-                        .clickable { showAddSheet = true },
+                        .clip(MaterialTheme.shapes.large)
+                        .everniaBounceClick(pressedScale = 0.96f) { showAddSheet = true },
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -394,7 +403,8 @@ private fun ToolRowCard(
         border = everniaCardBorder(1.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpen() }
+            .clip(MaterialTheme.shapes.large)
+            .everniaBounceClick(pressedScale = 0.96f) { onOpen() }
             .testTag("tool_item_${tool.id}"),
     ) {
         Row(
@@ -622,7 +632,16 @@ fun ToolRunnerScreen(
             )
         }
 
-        when {
+        val reducedMotion = LocalEverniaThemeExtras.current.reducedMotion
+        AnimatedContent(
+            targetState = tool,
+            contentKey = { it.id },
+            transitionSpec = { EverniaMotion.screenOpenTransform(forward = true, reducedMotion = reducedMotion) },
+            label = "tool_runner_content",
+            modifier = Modifier.weight(1f).fillMaxWidth().animateContentSize(),
+        ) { activeTool ->
+            val mode = activeTool.mode
+            when {
             mode == "clock_alarm" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { ClockAlarmTool() }
             mode == "music_studio" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { MusicStudioTool() }
             mode == "calculator" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { StandardCalculatorTool() }
@@ -715,27 +734,25 @@ fun ToolRunnerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(tool.name, style = MaterialTheme.typography.titleMedium)
+                            Text(activeTool.name, style = MaterialTheme.typography.titleMedium)
                             Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Button(
                         onClick = {
-                            if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
+                            com.example.app.SmartLinkOpener.openPreferNativeApp(context, url)
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Website")
+                        Text("Open App / Website")
                     }
                 }
             }
             mode.startsWith("discover") -> DiscoverDirectoryTool(
                 filterCategory = mode.substringAfter(":", ""),
-                onOpenUrl = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                onOpenUrl = { url -> com.example.app.SmartLinkOpener.openPreferNativeApp(context, url) },
             )
             mode == "trivia" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TriviaArenaTool() }
             mode == "weather" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { WeatherTool(viewModel) }
@@ -747,6 +764,7 @@ fun ToolRunnerScreen(
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text("Select a tool above.", style = MaterialTheme.typography.bodyLarge)
                 }
+            }
             }
         }
     }

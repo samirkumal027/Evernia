@@ -36,6 +36,7 @@ data class EverniaThemeExtras(
     val rgbPhase: Float = 0f,
     val rgbPrimary: Color = Color(0xFF00E5FF),
     val rgbSecondary: Color = Color(0xFFA855F7),
+    val reducedMotion: Boolean = false,
 )
 
 val LocalEverniaThemeExtras = staticCompositionLocalOf { EverniaThemeExtras() }
@@ -185,7 +186,13 @@ fun EverniaWorldTheme(
     }
 
     val typography = buildEverniaTypography(fontKey = fontKey, fontScaleKey = fontScaleKey, languageCode = languageCode)
-    val extras = EverniaThemeExtras(isRgbTheme = isRgb, rgbPhase = rgbPhase, rgbPrimary = rgbPrimary, rgbSecondary = rgbSecondary)
+    val extras = EverniaThemeExtras(
+        isRgbTheme = isRgb,
+        rgbPhase = rgbPhase,
+        rgbPrimary = rgbPrimary,
+        rgbSecondary = rgbSecondary,
+        reducedMotion = reducedMotion,
+    )
     val direction = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(

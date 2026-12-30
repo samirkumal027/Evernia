@@ -9,6 +9,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -188,8 +190,8 @@ fun BoxScope.FloatingMusicDiscOverlay(
     val miniControlsPill: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = showMiniControls,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140)),
         ) {
             Surface(
                 shape = RoundedCornerShape(26.dp),

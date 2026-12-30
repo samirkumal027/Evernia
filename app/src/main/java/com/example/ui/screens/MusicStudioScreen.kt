@@ -55,6 +55,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.app.SmartLinkOpener
 import com.example.data.AlarmStorage
 import com.example.data.DeviceSong
 import com.example.data.MusicCatalogService
@@ -118,7 +120,7 @@ fun MusicStudioTool() {
 
     var offlineTracks by remember { mutableStateOf(MusicCatalogService.loadOfflineTracks(context)) }
     var deviceSongs by remember { mutableStateOf(AlarmStorage.loadDeviceSongs(context)) }
-    var downloadingId by remember { mutableStateOf<String?>(null) }
+    var downloadProgressMap by remember { mutableStateOf<Map<String, Triple<Int, Long, Long>>>(emptyMap()) }
     var showAudioTweaks by remember { mutableStateOf(false) }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -171,7 +173,7 @@ fun MusicStudioTool() {
     val openYtMusic: (String) -> Unit = { query ->
         val encoded = URLEncoder.encode(query.trim().ifBlank { "Nepali music" }, "UTF-8")
         val url = "https://music.youtube.com/search?q=$encoded"
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        SmartLinkOpener.openPreferNativeApp(context, url)
     }
 
     val deviceAudioPicker = rememberLauncherForActivityResult(
@@ -481,24 +483,32 @@ fun MusicStudioTool() {
                 onlineTracks.forEach { track ->
                     val isDownloaded = offlineTracks.any { it.id == track.id }
                     val isThisActive = playback.currentTrack?.id == track.id
+                    val prog = downloadProgressMap[track.id]
                     MusicTrackCard(
                         track = track,
                         isActive = isThisActive,
                         isPlaying = isThisActive && playback.isPlaying,
                         isFavorite = track.id in favIds,
                         isDownloaded = isDownloaded,
-                        isDownloading = downloadingId == track.id,
+                        downloadProgress = prog,
                         onPlayPause = { playWithQueue(track, onlineTracks) },
                         onToggleFavorite = { MusicPlayerController.toggleFavorite(context, track) },
                         onDownloadOffline = {
-                            if (!isDownloaded) {
+                            if (!isDownloaded && prog == null) {
+                                requestNotifPermissionIfNeeded()
                                 scope.launch {
-                                    downloadingId = track.id
-                                    val res = MusicCatalogService.downloadTrackForOffline(context, track)
-                                    downloadingId = null
+                                    downloadProgressMap = downloadProgressMap + (track.id to Triple(0, 0L, -1L))
+                                    val res = MusicCatalogService.downloadTrackForOffline(
+                                        context = context,
+                                        track = track,
+                                        onProgress = { pct, read, total ->
+                                            downloadProgressMap = downloadProgressMap + (track.id to Triple(pct, read, total))
+                                        },
+                                    )
+                                    downloadProgressMap = downloadProgressMap - track.id
                                     res.onSuccess {
                                         offlineTracks = MusicCatalogService.loadOfflineTracks(context)
-                                        statusMessage = "Saved full song \"${track.title}\" offline!"
+                                        statusMessage = "Downloaded 100% — \"${track.title}\" saved offline!"
                                     }.onFailure { err -> errorMessage = err.message }
                                 }
                             }
@@ -625,96 +635,171 @@ private fun MusicTrackCard(
     isPlaying: Boolean,
     isFavorite: Boolean,
     isDownloaded: Boolean,
-    isDownloading: Boolean,
+    isDownloading: Boolean = false,
+    downloadProgress: Triple<Int, Long, Long>? = null,
     onPlayPause: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownloadOffline: (() -> Unit)? = null,
     onOpenYtMusic: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
+    val activeDownloading = isDownloading || downloadProgress != null
+    val dlPercent = downloadProgress?.first ?: -1
+    val dlReadBytes = downloadProgress?.second ?: 0L
+    val dlTotalBytes = downloadProgress?.third ?: -1L
+
     Surface(
         shape = MaterialTheme.shapes.large,
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainer,
         border = everniaCardBorder(1.dp),
         modifier = Modifier.fillMaxWidth().clickable { onPlayPause() },
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (track.artworkUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = track.artworkUrl,
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (track.artworkUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = track.artworkUrl,
+                            contentDescription = track.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                        modifier = Modifier.size(28.dp),
                     ) {
-                        Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                    modifier = Modifier.size(28.dp),
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(track.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val badgeText = when {
+                        activeDownloading && dlPercent >= 0 -> "Downloading… $dlPercent%"
+                        activeDownloading -> "Downloading…"
+                        isDownloaded && track.source != "device" -> "FULL • Saved Offline"
+                        track.source == "device" -> "FULL • Device Song"
+                        track.durationMs > 0L -> "FULL • ${formatMusicMs(track.durationMs)}"
+                        else -> "FULL SONG"
+                    }
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (activeDownloading) MaterialTheme.colorScheme.primary else EverniaSuccess,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Unlike" else "Like",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (onDownloadOffline != null) {
+                    IconButton(onClick = onDownloadOffline) {
+                        when {
+                            activeDownloading && dlPercent >= 0 -> {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp)) {
+                                    CircularProgressIndicator(
+                                        progress = { (dlPercent / 100f).coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(26.dp),
+                                        strokeWidth = 2.5.dp,
+                                    )
+                                    Text(
+                                        text = "$dlPercent",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        fontSize = androidx.compose.ui.unit.TextUnit(8.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            activeDownloading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            isDownloaded -> Icon(Icons.Filled.CheckCircle, contentDescription = "Saved offline", tint = EverniaSuccess, modifier = Modifier.size(20.dp))
+                            else -> Icon(Icons.Filled.Download, contentDescription = "Download full song", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                if (onOpenYtMusic != null) {
+                    IconButton(onClick = onOpenYtMusic) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open on YT Music", modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Remove song", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (activeDownloading) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                    if (dlPercent >= 0) {
+                        LinearProgressIndicator(
+                            progress = { (dlPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
                         )
                     }
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val badgeText = when {
-                    track.source == "device" -> "FULL • Device Song"
-                    track.durationMs > 0L -> "FULL • ${formatMusicMs(track.durationMs)}"
-                    else -> "FULL SONG"
-                }
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = EverniaSuccess,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (isFavorite) "Unlike" else "Like",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            if (onDownloadOffline != null) {
-                IconButton(onClick = onDownloadOffline) {
-                    when {
-                        isDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        isDownloaded -> Icon(Icons.Filled.CheckCircle, contentDescription = "Saved offline", tint = EverniaSuccess, modifier = Modifier.size(20.dp))
-                        else -> Icon(Icons.Filled.Download, contentDescription = "Download full song", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val sizeText = when {
+                            dlTotalBytes > 0L -> String.format(
+                                Locale.US,
+                                "%.1f / %.1f MB",
+                                dlReadBytes / (1024.0 * 1024.0),
+                                dlTotalBytes / (1024.0 * 1024.0),
+                            )
+                            dlReadBytes > 0L -> String.format(
+                                Locale.US,
+                                "%.1f MB downloaded",
+                                dlReadBytes / (1024.0 * 1024.0),
+                            )
+                            else -> "Starting download…"
+                        }
+                        Text(
+                            text = sizeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (dlPercent >= 0) "$dlPercent%" else "…",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
-                }
-            }
-            if (onOpenYtMusic != null) {
-                IconButton(onClick = onOpenYtMusic) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open on YT Music", modifier = Modifier.size(18.dp))
-                }
-            }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Remove song", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 }
             }
         }

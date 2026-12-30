@@ -174,11 +174,40 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
         data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
-        data.type in ['like', 'comment', 'views'] &&
+        data.type in ['like', 'comment', 'views', 'follow', 'message'] &&
         data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128 &&
         data.postTitle is string && data.postTitle.size() <= 140 &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
         data.read is bool && data.read == false &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFollow(data, userId, targetUid) {
+      return data.userId is string && data.userId == userId &&
+        data.targetUserId is string && data.targetUserId == targetUid &&
+        targetUid != userId &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 80 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDirectChat(data) {
+      return data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] is string && data.participants[1] is string &&
+        data.participants[0] != data.participants[1] &&
+        data.lastMessage is string && data.lastMessage.size() <= 500 &&
+        data.lastSenderId is string && data.lastSenderId.size() >= 1 && data.lastSenderId.size() <= 128 &&
+        (!('peerAName' in data) || (data.peerAName is string && data.peerAName.size() <= 80)) &&
+        (!('peerBName' in data) || (data.peerBName is string && data.peerBName.size() <= 80)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectMessage(data) {
+      return data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] is string && data.participants[1] is string &&
+        data.senderId is string && data.senderId == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
         isValidTimestamp(data.createdAt);
     }
 
@@ -368,6 +397,20 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(notifId);
       }
+
+      // Following list (who this user follows from Community posts)
+      match /following/{targetUid} {
+        allow get: if isValidId(targetUid) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(targetUid) &&
+          incoming().keys().hasAll(['userId', 'targetUserId', 'targetName', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'targetUserId', 'targetName', 'createdAt']) &&
+          isValidFollow(incoming(), userId, targetUid);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(targetUid);
+      }
     }
 
     // --- Admin-Managed Knowledge Library ---
@@ -388,10 +431,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(bookId);
     }
 
-    // --- Admin-Managed Announcements ---
+    // --- Admin-Managed Announcements (public read for active notices; admin writes) ---
     match /announcements/{announcementId} {
-      allow get: if isValidId(announcementId) && isSignedIn() && (existing().active == true || isAdmin());
-      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow get: if isValidId(announcementId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
 
       allow create: if isAdmin() && isValidId(announcementId) &&
         incoming().keys().hasAll(['title', 'body', 'category', 'active', 'createdAt', 'updatedAt']) &&
@@ -406,10 +449,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(announcementId);
     }
 
-    // --- Community Posts (moderated) ---
+    // --- Community Posts (public read-only for approved posts; strictly signed-in writes) ---
     match /communityPosts/{postId} {
-      allow get: if isValidId(postId) && isSignedIn() && (existing().status == 'approved' || existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.status == 'approved' || isAdmin());
+      allow get: if isValidId(postId) && (existing().status == 'approved' || (isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin();
 
       allow create: if isSignedIn() && isValidId(postId) &&
         incoming().userId == request.auth.uid &&
@@ -442,9 +485,9 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && isValidId(postId) && (existing().userId == request.auth.uid || isAdmin());
 
-      // Post Likes (one document per signed-in user UID)
+      // Post Likes (public read for count; one write doc per signed-in user UID)
       match /likes/{likeUid} {
-        allow read: if isSignedIn();
+        allow read: if true;
         allow create: if isSignedIn() && isValidId(postId) && likeUid == request.auth.uid &&
           incoming().keys().hasAll(['userId', 'createdAt']) &&
           incoming().keys().hasOnly(['userId', 'createdAt']) &&
@@ -454,9 +497,9 @@ service cloud.firestore {
         allow delete: if isSignedIn() && (likeUid == request.auth.uid || isAdmin());
       }
 
-      // Post Comments
+      // Post Comments (public read-only for guests; signed-in create/delete)
       match /comments/{commentId} {
-        allow read: if isSignedIn();
+        allow read: if true;
         allow create: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
           incoming().keys().hasAll(['userId', 'authorName', 'text', 'createdAt']) &&
           incoming().keys().hasOnly(['userId', 'authorName', 'text', 'createdAt']) &&
@@ -538,6 +581,47 @@ service cloud.firestore {
         incoming().updatedAt <= request.time;
 
       allow delete: if isSignedIn() && (scoreId == request.auth.uid || isAdmin());
+    }
+
+    // --- 1-to-1 Direct Messages (participants-only, denormalized for zero parent gets) ---
+    match /directChats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && (
+        (resource == null && request.auth.uid in chatId.split('__')) ||
+        (resource != null && request.auth.uid in existing().participants)
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn() && isValidId(chatId) &&
+        request.auth.uid in incoming().participants &&
+        incoming().lastSenderId == request.auth.uid &&
+        incoming().keys().hasAll(['participants', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['participants', 'peerAName', 'peerBName', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+        isValidDirectChat(incoming());
+
+      allow update: if isSignedIn() && isValidId(chatId) &&
+        request.auth.uid in existing().participants &&
+        incoming().participants == existing().participants &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastSenderId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'peerAName', 'peerBName', 'updatedAt']) &&
+        isValidDirectChat(incoming());
+
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(msgId) &&
+          request.auth.uid in existing().participants;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+        allow create: if isSignedIn() && isValidId(chatId) && isValidId(msgId) &&
+          request.auth.uid in incoming().participants &&
+          incoming().keys().hasAll(['participants', 'senderId', 'senderName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['participants', 'senderId', 'senderName', 'text', 'createdAt']) &&
+          isValidDirectMessage(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && (existing().senderId == request.auth.uid || isAdmin());
+      }
     }
   }
 }

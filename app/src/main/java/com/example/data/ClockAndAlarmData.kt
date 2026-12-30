@@ -170,6 +170,9 @@ object AlarmRinger {
     @Volatile
     private var ttsReady: Boolean = false
 
+    @Volatile
+    private var ringSessionId: Long = 0L
+
     private val autoRepeatOrStopRunnable = Runnable {
         val ctx = appContextRef
         val active = _activeAlarm.value
@@ -187,7 +190,7 @@ object AlarmRinger {
         val active = _activeAlarm.value ?: return@Runnable
         val ctx = appContextRef ?: return@Runnable
         if (active.voiceAnnouncement) {
-            playBundledVoiceAnnouncement(ctx, active.id)
+            playBundledVoiceAnnouncement(ctx, active.id, ringSessionId)
         }
     }
 
@@ -214,6 +217,7 @@ object AlarmRinger {
 
         stopVoicePreview()
         stopInternal()
+        val sessionId = ringSessionId
 
         val safeInterval = repeatIntervalMinutes.takeIf { it in ALARM_REPEAT_INTERVALS_MIN } ?: 5
         val safeMathCount = mathMissionCount.coerceIn(1, 5)
@@ -284,7 +288,7 @@ object AlarmRinger {
                 }
             }
             mainHandler.post {
-                if (_activeAlarm.value?.id != alarmId) return@post
+                if (ringSessionId != sessionId || _activeAlarm.value?.id != alarmId) return@post
                 startMediaPlayer(appCtx, resolvedSource)
             }
         }
@@ -293,8 +297,8 @@ object AlarmRinger {
         mainHandler.postDelayed(autoRepeatOrStopRunnable, AUTO_STOP_MS)
     }
 
-    private fun playBundledVoiceAnnouncement(context: Context, alarmId: Int) {
-        if (_activeAlarm.value?.id != alarmId) return
+    private fun playBundledVoiceAnnouncement(context: Context, alarmId: Int, sessionId: Long) {
+        if (ringSessionId != sessionId || _activeAlarm.value?.id != alarmId) return
         stopVoicePlayer()
 
         val attrs = AudioAttributes.Builder()
@@ -310,18 +314,18 @@ object AlarmRinger {
             afd.use {
                 vp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
-            vp.setOnCompletionListener {
+            val onDone = {
                 mainHandler.post {
-                    onVoiceAnnouncementFinished(alarmId)
+                    onVoiceAnnouncementFinished(alarmId, sessionId)
                 }
             }
-            vp.setOnErrorListener { _, _, _ ->
-                mainHandler.post {
-                    onVoiceAnnouncementFinished(alarmId)
-                }
-                true
-            }
+            vp.setOnCompletionListener { onDone() }
+            vp.setOnErrorListener { _, _, _ -> onDone(); true }
             vp.prepare()
+            if (ringSessionId != sessionId || _activeAlarm.value?.id != alarmId) {
+                vp.release()
+                return@runCatching false
+            }
             vp.setVolume(1.0f, 1.0f)
             runCatching { mediaPlayer?.setVolume(0.20f, 0.20f) }
             vp.start()
@@ -332,20 +336,20 @@ object AlarmRinger {
         }.getOrDefault(false)
 
         if (!startedRaw) {
-            startTtsFallback(context, alarmId)
+            startTtsFallback(context, alarmId, sessionId)
         }
     }
 
-    private fun onVoiceAnnouncementFinished(alarmId: Int) {
+    private fun onVoiceAnnouncementFinished(alarmId: Int, sessionId: Long) {
         stopVoicePlayer()
         runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
-        if (_activeAlarm.value?.id == alarmId && _activeAlarm.value?.voiceAnnouncement == true) {
+        if (ringSessionId == sessionId && _activeAlarm.value?.id == alarmId && _activeAlarm.value?.voiceAnnouncement == true) {
             mainHandler.removeCallbacks(voiceStartRunnable)
             mainHandler.postDelayed(voiceStartRunnable, VOICE_REPEAT_GAP_MS)
         }
     }
 
-    private fun startTtsFallback(context: Context, alarmId: Int) {
+    private fun startTtsFallback(context: Context, alarmId: Int, sessionId: Long) {
         runCatching {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
@@ -353,7 +357,7 @@ object AlarmRinger {
                 .build()
             ttsReady = false
             tts = TextToSpeech(context) { status ->
-                if (_activeAlarm.value?.id != alarmId) return@TextToSpeech
+                if (ringSessionId != sessionId || _activeAlarm.value?.id != alarmId) return@TextToSpeech
                 if (status == TextToSpeech.SUCCESS) {
                     val engine = tts ?: return@TextToSpeech
                     runCatching {
@@ -369,12 +373,12 @@ object AlarmRinger {
                             }
 
                             override fun onDone(utteranceId: String?) {
-                                mainHandler.post { onVoiceAnnouncementFinished(alarmId) }
+                                mainHandler.post { onVoiceAnnouncementFinished(alarmId, sessionId) }
                             }
 
                             @Deprecated("Deprecated in Java")
                             override fun onError(utteranceId: String?) {
-                                mainHandler.post { onVoiceAnnouncementFinished(alarmId) }
+                                mainHandler.post { onVoiceAnnouncementFinished(alarmId, sessionId) }
                             }
                         })
                         ttsReady = true
@@ -479,11 +483,28 @@ object AlarmRinger {
         }
     }
 
+    fun stopIfMatching(context: Context, alarmId: Int) {
+        val activeId = _activeAlarm.value?.id ?: return
+        val snoozeId = (alarmId + 50_000).coerceAtMost(999_999)
+        val repeatId = (alarmId + 60_000).coerceAtMost(999_999)
+        if (activeId == alarmId || activeId == snoozeId || activeId == repeatId) {
+            stop(context)
+        }
+    }
+
     private fun scheduleAutoRepeat(context: Context, active: ActiveRingingAlarm) {
         stop(context)
         val delayMin = active.repeatIntervalMinutes.takeIf { it in ALARM_REPEAT_INTERVALS_MIN } ?: 5
+        val rootId = active.id.let {
+            when {
+                it == 99999 -> 99999
+                it >= 60_000 -> it - 60_000
+                it >= 50_000 -> it - 50_000
+                else -> it
+            }
+        }
         val repeatAlarm = EverniaAlarm(
-            id = (active.id + 60_000).coerceAtMost(999_999),
+            id = (rootId + 60_000).coerceAtMost(999_999),
             hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
             minute = Calendar.getInstance().get(Calendar.MINUTE),
             label = "${active.label.substringBefore(" (Repeat")} (Repeat ${delayMin}m)",
@@ -500,7 +521,12 @@ object AlarmRinger {
             voiceAnnouncement = active.voiceAnnouncement,
             vibrateEnabled = active.vibrateEnabled,
         )
-        AlarmStorage.scheduleAlarm(context, repeatAlarm, snoozesUsed = active.snoozesUsed)
+        AlarmStorage.scheduleAlarm(
+            context = context,
+            alarm = repeatAlarm,
+            snoozesUsed = active.snoozesUsed,
+            parentAlarmId = rootId,
+        )
     }
 
     fun smartSnooze(context: Context, overrideMinutes: Int? = null): Boolean {
@@ -508,9 +534,17 @@ object AlarmRinger {
         val chosenMin = overrideMinutes?.takeIf { it in ALARM_REPEAT_INTERVALS_MIN } ?: active.repeatIntervalMinutes
         val delayMin = smartSnoozeMinutes(active.snoozesUsed, active.maxSnoozes, chosenMin) ?: return false
         val nextUsed = active.snoozesUsed + 1
+        val rootId = active.id.let {
+            when {
+                it == 99999 -> 99999
+                it >= 60_000 -> it - 60_000
+                it >= 50_000 -> it - 50_000
+                else -> it
+            }
+        }
         stop(context)
         val snoozeAlarm = EverniaAlarm(
-            id = (active.id + 50_000).coerceAtMost(999_999),
+            id = (rootId + 50_000).coerceAtMost(999_999),
             hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
             minute = Calendar.getInstance().get(Calendar.MINUTE),
             label = "${active.label.substringBefore(" (Snooze").substringBefore(" (Repeat")} (Snooze ${delayMin}m • $nextUsed/${active.maxSnoozes})",
@@ -527,7 +561,12 @@ object AlarmRinger {
             voiceAnnouncement = active.voiceAnnouncement,
             vibrateEnabled = active.vibrateEnabled,
         )
-        AlarmStorage.scheduleAlarm(context, snoozeAlarm, snoozesUsed = nextUsed)
+        AlarmStorage.scheduleAlarm(
+            context = context,
+            alarm = snoozeAlarm,
+            snoozesUsed = nextUsed,
+            parentAlarmId = rootId,
+        )
         return true
     }
 
@@ -546,6 +585,7 @@ object AlarmRinger {
     }
 
     private fun stopInternal() {
+        ringSessionId++
         mainHandler.removeCallbacks(autoRepeatOrStopRunnable)
         mainHandler.removeCallbacks(voiceStartRunnable)
         stopVoicePlayer()
@@ -732,8 +772,17 @@ object AlarmStorage {
         return am.canScheduleExactAlarms()
     }
 
-    fun scheduleAlarm(context: Context, alarm: EverniaAlarm, snoozesUsed: Int = 0) {
+    fun scheduleAlarm(
+        context: Context,
+        alarm: EverniaAlarm,
+        snoozesUsed: Int = 0,
+        parentAlarmId: Int? = null,
+    ) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        if (!alarm.enabled) {
+            cancelAlarm(context, alarm.id)
+            return
+        }
         val intent = Intent(context, EverniaAlarmReceiver::class.java).apply {
             putExtra("alarm_id", alarm.id)
             putExtra("alarm_label", alarm.label)
@@ -747,6 +796,7 @@ object AlarmStorage {
             putExtra("snoozes_used", snoozesUsed)
             putExtra("voice_announcement", alarm.voiceAnnouncement)
             putExtra("vibrate_enabled", alarm.vibrateEnabled)
+            if (parentAlarmId != null) putExtra("parent_alarm_id", parentAlarmId)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -754,17 +804,13 @@ object AlarmStorage {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        if (!alarm.enabled) {
-            am.cancel(pi)
-            return
-        }
         val triggerAt = computeNextTriggerMillis(alarm)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val showPi = PendingIntent.getActivity(
             context,
-            alarm.id,
+            alarm.id + 10_000,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -772,7 +818,7 @@ object AlarmStorage {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             } else {
-                // setAlarmClock has the highest wake priority in Android & bypasses Doze reliably
+                // setAlarmClock has the highest wake priority in Android, bypasses Doze, and displays the system status-bar alarm icon next to battery
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pi)
             }
         }
@@ -811,15 +857,56 @@ object AlarmStorage {
     }
 
     fun cancelAlarm(context: Context, alarmId: Int) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, EverniaAlarmReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(
-            context,
-            alarmId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        am.cancel(pi)
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val snoozeId = (alarmId + 50_000).coerceAtMost(999_999)
+        val repeatId = (alarmId + 60_000).coerceAtMost(999_999)
+        val idsToClear = listOf(alarmId, snoozeId, repeatId).distinct()
+
+        // Cancel scheduled broadcast intents, showPi intents, and active notifications
+        idsToClear.forEach { reqId ->
+            runCatching {
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    reqId,
+                    Intent(context, EverniaAlarmReceiver::class.java),
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (pi != null) {
+                    am?.cancel(pi)
+                    pi.cancel()
+                }
+            }
+            runCatching {
+                val showPi = PendingIntent.getActivity(
+                    context,
+                    reqId + 10_000,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (showPi != null) {
+                    am?.cancel(showPi)
+                    showPi.cancel()
+                }
+            }
+            runCatching { nm?.cancel(reqId) }
+        }
+        // Also clear legacy showPi requestCode == alarmId
+        runCatching {
+            val legacyShowPi = PendingIntent.getActivity(
+                context,
+                alarmId,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (legacyShowPi != null) {
+                am?.cancel(legacyShowPi)
+                legacyShowPi.cancel()
+            }
+        }
+
+        // Immediately silence sound, voice, vibration, and wake lock if this alarm (or its snooze/repeat) is ringing
+        AlarmRinger.stopIfMatching(context, alarmId)
     }
 
     fun rescheduleAllSavedAlarms(context: Context) {
@@ -829,6 +916,8 @@ object AlarmStorage {
                 if (alarm.repeatDays.isNotEmpty() || alarm.triggerAtMillis == 0L || alarm.triggerAtMillis > now) {
                     scheduleAlarm(context, alarm)
                 }
+            } else {
+                cancelAlarm(context, alarm.id)
             }
         }
     }
@@ -913,6 +1002,24 @@ object AlarmStorage {
 class EverniaAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getIntExtra("alarm_id", 1001)
+        val parentAlarmId = if (intent.hasExtra("parent_alarm_id")) intent.getIntExtra("parent_alarm_id", -1) else -1
+        val stored = AlarmStorage.loadAlarms(context)
+
+        // Guard: if a saved alarm or its snooze/repeat parent was deleted or turned off, never ring
+        if (parentAlarmId != -1 && parentAlarmId != 99999) {
+            val parent = stored.firstOrNull { it.id == parentAlarmId }
+            if (parent == null || !parent.enabled) {
+                AlarmStorage.cancelAlarm(context, alarmId)
+                return
+            }
+        } else {
+            val matchCheck = stored.firstOrNull { it.id == alarmId }
+            if (matchCheck != null && !matchCheck.enabled) {
+                AlarmStorage.cancelAlarm(context, alarmId)
+                return
+            }
+        }
+
         val label = intent.getStringExtra("alarm_label") ?: "Wake Up Alarm"
         val soundId = intent.getStringExtra("sound_id") ?: WakeUpAudioSynth.builtInTracks.first().id
         val soundTitle = intent.getStringExtra("sound_title") ?: "Morning Chime"
@@ -964,7 +1071,6 @@ class EverniaAlarmReceiver : BroadcastReceiver() {
         runCatching { context.startActivity(launchIntent) }
 
         // Reschedule repeating alarms or disable completed one-time alarms
-        val stored = AlarmStorage.loadAlarms(context)
         val match = stored.firstOrNull { it.id == alarmId }
         if (match != null) {
             if (match.repeatDays.isNotEmpty()) {

@@ -112,14 +112,19 @@ class KumalAiRepository {
             },
         )
 
-    // Flagship Smart primary for ChatGPT-level reasoning, structure & bilingual teaching
+    // Fast Thinking: ultra-fast, near-instant replies
+    private val fastThinkingModel by lazy {
+        createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    }
+
+    // Balanced smart fallback / multimodal default
     private val smartChatModel by lazy {
         createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
 
-    // Deep Thinking mode for tough math, coding, exam papers & complex analysis
-    private val deepChatModel by lazy {
-        createChatModel("gemini-4-hydrogen", ThinkingLevel.MEDIUM)
+    // Think Harder: deepest reasoning, step-by-step teaching, tables & diagrams
+    private val thinkHarderModel by lazy {
+        createChatModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
     }
 
     // Automatic fast failover model for timeouts, 429, or 503 overload
@@ -242,10 +247,12 @@ class KumalAiRepository {
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+        fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS,
         block: suspend (GenerativeModel) -> T,
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+            return withTimeout(primaryTimeoutMs) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out; failing over to backup model", e)
@@ -255,7 +262,7 @@ class KumalAiRepository {
             if (!isTransientAiFailure(e)) throw e
             Log.w(TAG, "Primary model transient failure; failing over to backup model", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        return withTimeout(fallbackTimeoutMs) { block(fallback) }
     }
 
     private fun createThrottledEmitter(onChunk: (String) -> Unit): (String, Boolean) -> Unit {
@@ -298,20 +305,26 @@ class KumalAiRepository {
         history: List<Pair<String, String>>,
         userPrompt: String,
         attachedImage: Bitmap? = null,
-        deepMode: Boolean = false,
+        thinkHarder: Boolean = false,
         onChunk: (String) -> Unit,
     ): String {
         val chatHistory: List<Content> = sanitizeChatHistory(history)
         val primary = when {
-            attachedImage != null && deepMode -> deepChatModel
+            thinkHarder -> thinkHarderModel
             attachedImage != null -> visionChatModel
-            deepMode -> deepChatModel
-            else -> smartChatModel
+            else -> fastThinkingModel
         }
-        val fallback = fallbackChatModel
+        val fallback = if (thinkHarder) fallbackChatModel else smartChatModel
+        val primaryTimeout = if (thinkHarder) 38_000L else 18_000L
+        val fallbackTimeout = if (thinkHarder) 22_000L else 32_000L
         val emit = createThrottledEmitter(onChunk)
 
-        return runWithFallback(primary, fallback) { model ->
+        return runWithFallback(
+            primary = primary,
+            fallback = fallback,
+            primaryTimeoutMs = primaryTimeout,
+            fallbackTimeoutMs = fallbackTimeout,
+        ) { model ->
             val accumulated = StringBuilder()
             if (attachedImage != null) {
                 val multimodal = content {

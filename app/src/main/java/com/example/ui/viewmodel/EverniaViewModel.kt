@@ -358,7 +358,7 @@ class EverniaViewModel(
                     history = currentHistory,
                     userPrompt = lastUserPrompt,
                     attachedImage = image,
-                    deepMode = _chatDeepMode.value,
+                    thinkHarder = _chatDeepMode.value,
                     onChunk = { partial ->
                         _chatAiState.value = AiStreamState.Streaming(partial)
                     },

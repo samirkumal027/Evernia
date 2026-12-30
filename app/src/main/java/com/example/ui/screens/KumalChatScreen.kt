@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
@@ -236,9 +237,9 @@ fun KumalChatScreen(
                     )
                     Text(
                         text = when {
-                            deepMode -> "Deep Thinking • Exam & Pro AI"
-                            isGuest -> "Smart AI • Sign in to save chats"
-                            else -> "Smart AI • Tables & Diagrams"
+                            deepMode -> "Think Harder • Deep reasoning"
+                            isGuest -> "Fast Thinking • Sign in to save"
+                            else -> "Fast Thinking • Instant replies"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (deepMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -246,25 +247,6 @@ fun KumalChatScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                FilterChip(
-                    selected = deepMode,
-                    onClick = { viewModel.setChatDeepMode(!deepMode) },
-                    label = {
-                        Text(
-                            text = if (deepMode) "Deep" else "Smart",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (deepMode) Icons.Filled.Psychology else Icons.Filled.AutoAwesome,
-                            contentDescription = "Toggle Deep Thinking mode",
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    modifier = Modifier.testTag("chat_deep_mode_chip"),
-                )
                 IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.testTag("chat_history_button")) {
                     Icon(Icons.Filled.History, contentDescription = "Conversation history")
                 }
@@ -272,6 +254,60 @@ fun KumalChatScreen(
                     Icon(Icons.Filled.AddComment, contentDescription = strings.newChat)
                 }
             }
+        }
+
+        // Two explicit AI thinking mode options: Fast Thinking vs Think Harder
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = !deepMode,
+                onClick = { viewModel.setChatDeepMode(false) },
+                label = {
+                    Text(
+                        text = "Fast Thinking",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Fast Thinking mode",
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("chat_mode_fast_thinking"),
+            )
+            FilterChip(
+                selected = deepMode,
+                onClick = { viewModel.setChatDeepMode(true) },
+                label = {
+                    Text(
+                        text = "Think Harder",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Psychology,
+                        contentDescription = "Think Harder mode",
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("chat_mode_think_harder"),
+            )
         }
 
         // Message List

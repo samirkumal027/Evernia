@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Bookmark
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -80,6 +84,8 @@ import com.example.app.LocalIsCheckingNetwork
 import com.example.app.LocalIsOnline
 import com.example.app.LocalRetryNetwork
 import com.example.app.OfflineNoticeCard
+import com.example.app.SmartLinkOpener
+import com.example.app.getAppCheckDiagnostics
 import com.example.app.getLocalDebugAppCheckToken
 import com.example.data.AiStreamState
 import com.example.data.ChatMessage
@@ -92,11 +98,12 @@ import com.example.ui.theme.everniaCardBorder
 import com.example.ui.viewmodel.EverniaViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.net.URLEncoder
 import java.util.Locale
 
 private val IN_CHAT_IMG_REGEX = Regex("^\\[\\[EVERNIA_IMG:([^\\]]+)\\]\\]\\s*(.*)$", RegexOption.DOT_MATCHES_ALL)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun KumalChatScreen(
     viewModel: EverniaViewModel,
@@ -112,6 +119,8 @@ fun KumalChatScreen(
     val scope = rememberCoroutineScope()
     val messages by viewModel.localMessages.collectAsStateWithLifecycle()
     val aiState by viewModel.chatAiState.collectAsStateWithLifecycle()
+    val lastPrompt by viewModel.lastChatPrompt.collectAsStateWithLifecycle()
+    val isFetchingWeb by viewModel.isFetchingWebSummary.collectAsStateWithLifecycle()
     val convState by viewModel.conversationsState.collectAsStateWithLifecycle()
     val activeConvId by viewModel.activeConvId.collectAsStateWithLifecycle()
     val conversations = (convState as? UiState.Success<List<Conversation>>)?.data.orEmpty()
@@ -353,25 +362,54 @@ fun KumalChatScreen(
                 }
                 is AiStreamState.Error -> {
                     item(key = "ai_error") {
-                        val debugToken = remember(st.message) {
-                            if (BuildConfig.DEBUG && st.message.contains("App Check", ignoreCase = true)) {
+                        val isAppCheckIssue = remember(st.message) {
+                            st.message.contains("App Check", ignoreCase = true) ||
+                                st.message.contains("403", ignoreCase = true) ||
+                                st.message.contains("reCAPTCHA", ignoreCase = true)
+                        }
+                        val debugToken = remember(st.message, isAppCheckIssue) {
+                            if (BuildConfig.DEBUG && isAppCheckIssue) {
                                 getLocalDebugAppCheckToken(context)
                             } else null
                         }
+                        val queryToAsk = lastPrompt.trim()
+                        val encodedQ = remember(queryToAsk) {
+                            if (queryToAsk.isNotBlank()) URLEncoder.encode(queryToAsk, "UTF-8") else ""
+                        }
                         Surface(
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("AI Service Notice", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                                 Text(st.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    TextButton(onClick = { viewModel.regenerateLastChat() }) {
+                                    TextButton(
+                                        onClick = { viewModel.regenerateLastChat() },
+                                        modifier = Modifier.testTag("chat_retry_ai_button"),
+                                    ) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text("Retry")
+                                    }
+                                    if (queryToAsk.isNotBlank()) {
+                                        TextButton(
+                                            onClick = { viewModel.fetchWebSummaryForLastPrompt() },
+                                            enabled = !isFetchingWeb,
+                                            modifier = Modifier.testTag("chat_web_summary_button"),
+                                        ) {
+                                            if (isFetchingWeb) {
+                                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (isFetchingWeb) "Searching…" else "Web Summary")
+                                        }
                                     }
                                     if (!debugToken.isNullOrBlank()) {
                                         TextButton(
@@ -383,8 +421,61 @@ fun KumalChatScreen(
                                             modifier = Modifier.testTag("copy_appcheck_debug_token_button"),
                                         ) {
                                             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Copy Debug Token")
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Copy Token")
+                                        }
+                                    }
+                                    if (isAppCheckIssue) {
+                                        TextButton(
+                                            onClick = {
+                                                val report = getAppCheckDiagnostics(context, st.message)
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Evernia AI Diagnostics", report))
+                                                chatStatusNote = "Copied SHA-1 / SHA-256 diagnostics!"
+                                            },
+                                            modifier = Modifier.testTag("copy_appcheck_sha_button"),
+                                        ) {
+                                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Copy SHA / Info")
+                                        }
+                                    }
+                                }
+                                if (encodedQ.isNotBlank()) {
+                                    Text(
+                                        "Or ask directly in another app / web:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        listOf(
+                                            "ChatGPT" to "https://chatgpt.com/?q=$encodedQ",
+                                            "Gemini" to "https://gemini.google.com/app",
+                                            "Claude" to "https://claude.ai/new?q=$encodedQ",
+                                            "Google" to "https://www.google.com/search?q=$encodedQ",
+                                        ).forEach { (label, url) ->
+                                            AssistChip(
+                                                onClick = {
+                                                    if (label == "Gemini") {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                        cm.setPrimaryClip(ClipData.newPlainText("Prompt", queryToAsk))
+                                                        chatStatusNote = "Prompt copied — paste in Gemini!"
+                                                    }
+                                                    SmartLinkOpener.openPreferNativeApp(context, url)
+                                                },
+                                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                                trailingIcon = {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.OpenInNew,
+                                                        contentDescription = "Open $label",
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("ask_elsewhere_${label.lowercase()}"),
+                                            )
                                         }
                                     }
                                 }

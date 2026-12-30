@@ -16,8 +16,10 @@ import com.example.data.Conversation
 import com.example.data.EverniaRepository
 import com.example.data.ExpenseEntry
 import com.example.data.Flashcard
+import com.example.BuildConfig
 import com.example.data.KumalAiRepository
 import com.example.data.LibraryBookDoc
+import com.example.data.LiveWebSummaryService
 import com.example.data.NetworkServices
 import com.example.data.QuizQuestion
 import com.example.data.ReadingProgress
@@ -235,6 +237,12 @@ class EverniaViewModel(
     private val _toolAiState = MutableStateFlow<AiStreamState>(AiStreamState.Idle)
     val toolAiState: StateFlow<AiStreamState> = _toolAiState.asStateFlow()
 
+    private val _lastChatPrompt = MutableStateFlow("")
+    val lastChatPrompt: StateFlow<String> = _lastChatPrompt.asStateFlow()
+
+    private val _isFetchingWebSummary = MutableStateFlow(false)
+    val isFetchingWebSummary: StateFlow<Boolean> = _isFetchingWebSummary.asStateFlow()
+
     private var messagesJob: Job? = null
     private var lastUserPrompt: String = ""
 
@@ -279,8 +287,13 @@ class EverniaViewModel(
                 "network is unreachable" in causeChain ||
                 "networkerror" in causeChain ->
                 "Offline — Could not reach AI server. Check Wi-Fi or mobile data and tap Retry."
-            "app check" in causeChain || "attestation" in causeChain || Regex("\\b403\\b").containsMatchIn(causeChain) ->
-                "App Check rejected this request ($raw). On a downloaded debug APK, tap 'Copy Debug Token' below and add it in Firebase Console → App Check → Apps → com.aistudio.everniaworld.kvrxmp → Manage debug tokens, or install a signed Release build."
+            "app check" in causeChain || "attestation" in causeChain || "recaptcha" in causeChain || Regex("\\b403\\b").containsMatchIn(causeChain) -> {
+                if (BuildConfig.DEBUG) {
+                    "App Check rejected this Debug APK ($raw). Tap 'Copy Debug Token' below and register it in Firebase Console → App Check → Apps → com.aistudio.everniaworld.kvrxmp → Manage debug tokens."
+                } else {
+                    "Firebase App Check rejected this Release APK ($raw). Register this APK's SHA-1 / SHA-256 (tap 'Copy SHA / Info' below) in Firebase Console → Project Settings & Google Cloud reCAPTCHA Enterprise, then retry."
+                }
+            }
             "quota" in causeChain || "resource_exhausted" in causeChain || Regex("\\b429\\b").containsMatchIn(causeChain) ->
                 "AI service is temporarily busy (rate limit). Please retry in a few seconds. ($raw)"
             else -> raw
@@ -295,6 +308,7 @@ class EverniaViewModel(
         val clean = text.trim()
         if (clean.isBlank() && image == null) return
         lastUserPrompt = clean.ifBlank { "Please describe and analyze this image." }
+        _lastChatPrompt.value = lastUserPrompt
         val userEntry = ChatMessage(role = "user", text = lastUserPrompt, hasImage = image != null)
 
         val currentHistory = _localMessages.value.map { it.role to it.text }
@@ -368,6 +382,53 @@ class EverniaViewModel(
 
     fun regenerateLastChat() {
         if (lastUserPrompt.isNotBlank()) sendChatMessage(lastUserPrompt, appendUserMessage = false)
+    }
+
+    fun fetchWebSummaryForLastPrompt() {
+        val query = lastUserPrompt.trim()
+        if (query.isBlank() || _isFetchingWebSummary.value) return
+        viewModelScope.launch {
+            _isFetchingWebSummary.value = true
+            try {
+                val res = LiveWebSummaryService.searchSummary(query)
+                if (res != null) {
+                    val relatedBlock = if (res.relatedLinks.isNotEmpty()) {
+                        "\n\n**Related:**\n" + res.relatedLinks.joinToString("\n") { (t, _) -> "• $t" }
+                    } else ""
+                    val formatted = buildString {
+                        append("**${res.title}**\n")
+                        append("_Live Web Reference • ${res.sourceName}_\n\n")
+                        append(res.summary)
+                        append(relatedBlock)
+                        append("\n\nSource: ${res.sourceUrl}")
+                    }
+                    _chatAiState.value = AiStreamState.Idle
+                    val msg = ChatMessage(role = "model", text = formatted)
+                    val convId = _activeConvId.value
+                    if (signedInUid.isNullOrBlank() || convId == null) {
+                        _localMessages.value = _localMessages.value + msg
+                    } else {
+                        val saveRes = repository.appendMessage(convId, "model", formatted, false)
+                        if (saveRes.isFailure) {
+                            _localMessages.value = _localMessages.value + msg
+                        }
+                    }
+                } else {
+                    _chatAiState.value = AiStreamState.Error(
+                        "No instant web summary found for \"$query\". Try tapping Google, ChatGPT, Gemini, or Claude below."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Web summary lookup failed", e)
+                _chatAiState.value = AiStreamState.Error(
+                    "Could not reach web reference right now. Check internet or try Google/ChatGPT/Gemini below."
+                )
+            } finally {
+                _isFetchingWebSummary.value = false
+            }
+        }
     }
 
     // --- In-Chat AI Image Generation (gemini-nano-banana-2.1) ---

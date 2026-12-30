@@ -841,6 +841,176 @@ private fun MathNode.hasTallContent(): Boolean = when (this) {
 }
 
 // =====================================================================
+// Smart Detection & Clean Plain-Text Converter (Zero Raw Computer Signs)
+// =====================================================================
+
+private val RAW_LATEX_CMD_REGEX = Regex(
+    """\\(?:frac|dfrac|tfrac|cfrac|sqrt|left|right|vec|hat|bar|overline|text|textrm|mathrm|mathbf|mathit|operatorname|begin|end|cdot|times|div|pm|mp|le|leq|ge|geq|ne|neq|approx|equiv|propto|pi|theta|alpha|beta|gamma|delta|Delta|lambda|mu|rho|sigma|Sigma|sum|prod|int|omega|Omega|phi|infty|to|rightarrow|leftarrow|Rightarrow|implies|Leftrightarrow|iff|angle|triangle|perp|parallel|circ|degree|cup|cap|emptyset|varnothing|in|notin|subset|subseteq|forall|exists|therefore|because|ldots|cdots|dots|prime|partial|nabla|quad|qquad|sin|cos|tan|cot|sec|csc|log|ln)\b"""
+)
+
+private val SUP_SUB_BRACED_REGEX = Regex("""[A-Za-z0-9\)\]]\s*[\^_]\{[^}]+\}""")
+
+private val UNICODE_MATH_EQ_REGEX = Regex("""[=≈≠≤≥]|√|÷|π""")
+
+private val SUPER_REV_MAP = mapOf(
+    '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+    '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+    '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+    'n' to 'ⁿ', 'i' to 'ⁱ', 'T' to 'ᵀ', 'k' to 'ᵏ', 'x' to 'ˣ',
+    'y' to 'ʸ', 'a' to 'ᵃ', 'b' to 'ᵇ', 'c' to 'ᶜ', 'm' to 'ᵐ',
+)
+
+private val SUB_REV_MAP = mapOf(
+    '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+    '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+    '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
+    'n' to 'ₙ', 'i' to 'ᵢ', 't' to 'ₜ', 'x' to 'ₓ', 'y' to 'ᵧ',
+    'k' to 'ₖ', 'm' to 'ₘ', 'a' to 'ₐ', 'e' to 'ₑ',
+)
+
+/**
+ * True if a line contains bare LaTeX commands or braced exponents/subscripts
+ * even when the AI forgot to wrap the formula in `$...$` or `$$...$$`.
+ */
+fun containsRawLatexSyntax(text: String): Boolean =
+    RAW_LATEX_CMD_REGEX.containsMatchIn(text) ||
+        SUP_SUB_BRACED_REGEX.containsMatchIn(text) ||
+        text.contains("\\(") || text.contains("\\)") ||
+        text.contains("\\[") || text.contains("\\]") ||
+        text.contains("$$")
+
+/**
+ * True when an entire line looks like a standalone handwritten/textbook equation
+ * (no long English/Nepali paragraph prose), ideal for rendering inside `MathDisplayCard`.
+ */
+fun isStandaloneEquationLine(rawLine: String): Boolean {
+    val line = rawLine.trim()
+    if (line.length < 3 || line.length > 180) return false
+    // Skip bullets, headings, and numbered prose headers with trailing ':'
+    if (line.startsWith("#") || line.startsWith("- ") || line.startsWith("* ") || line.endsWith(":")) return false
+    val hasLatex = containsRawLatexSyntax(line)
+    val wordCount = Regex("[A-Za-z]{4,}|[\\u0900-\\u097F]{2,}").findAll(line).count()
+    // Strong LaTeX line with minimal prose words -> render as full display card
+    if (hasLatex && wordCount <= 3) return true
+    // Plain math equation line with '=', '√', '÷', 'π', or '^' and very few words
+    val hasStrongMath = UNICODE_MATH_EQ_REGEX.containsMatchIn(line) || line.contains('^')
+    val hasOperator = line.contains('+') || line.contains('-') || line.contains('−') ||
+        line.contains('×') || line.contains('÷') || line.contains('/') ||
+        line.contains('√') || line.contains('π') || line.contains('^')
+    if (hasStrongMath && hasOperator && wordCount <= 2 && !line.contains(". ")) return true
+    return false
+}
+
+/**
+ * Strips stray computer-syntax math characters (`$`, `\`, `{`, `}`, `\left`, `\right`)
+ * from plain prose and upgrades common LaTeX tokens into clean Unicode notebook symbols.
+ */
+fun sanitizeStrayLatexInProse(raw: String): String {
+    if (raw.isEmpty()) return raw
+    if (!raw.contains('\\') && !raw.contains('$') && !raw.contains('{') && !raw.contains('}') && !raw.contains('^')) {
+        return raw
+    }
+    return latexToCleanNotebookText(raw)
+}
+
+/**
+ * Converts LaTeX math into neat, human-readable notebook text (zero `$`, `\`, `\frac`,
+ * `\left`, `\right`, or stray `{}` / `[]`) — used for Quiz options, Copy Reply, TTS
+ * Read Aloud, and prose fallback safety.
+ */
+fun latexToCleanNotebookText(raw: String): String {
+    if (raw.isBlank()) return raw
+    var s = raw
+        .replace("\\[", "")
+        .replace("\\]", "")
+        .replace("\\(", "")
+        .replace("\\)", "")
+        .replace("$$", "")
+        .replace("$", "")
+        .replace("\\left.", "")
+        .replace("\\right.", "")
+        .replace("\\left", "")
+        .replace("\\right", "")
+        .replace("\\,", " ")
+        .replace("\\;", " ")
+        .replace("\\!", "")
+        .replace("\\quad", "  ")
+        .replace("\\qquad", "   ")
+        .replace("\\circ", "°")
+        .replace("^{\\circ}", "°")
+        .replace("^\\circ", "°")
+
+    // Unwrap \text{...}, \mathrm{...}, \mathbf{...}, \mathit{...}
+    val textWrapRegex = Regex("""\\(?:text|textrm|mathrm|mathbf|textbf|mathit|textit|operatorname)\{([^{}]*)\}""")
+    repeat(3) { s = textWrapRegex.replace(s) { it.groupValues[1] } }
+
+    // Convert \frac{a}{b} (repeated for nested fractions)
+    val fracRegex = Regex("""\\(?:frac|dfrac|tfrac|cfrac)\{([^{}]*)\}\{([^{}]*)\}""")
+    repeat(4) {
+        s = fracRegex.replace(s) { m ->
+            val n = m.groupValues[1].trim()
+            val d = m.groupValues[2].trim()
+            val nOut = if (n.any { it in "+- " } && n.length > 2) "($n)" else n
+            val dOut = if (d.any { it in "+- " } && d.length > 2) "($d)" else d
+            "$nOut ÷ $dOut"
+        }
+    }
+
+    // Convert \sqrt[n]{x} and \sqrt{x}
+    s = Regex("""\\sqrt\[([^\]]+)\]\{([^{}]*)\}""").replace(s) { m ->
+        val idx = m.groupValues[1].trim().map { SUPER_REV_MAP[it] ?: it }.joinToString("")
+        "${idx}√(${m.groupValues[2].trim()})"
+    }
+    repeat(3) {
+        s = Regex("""\\sqrt\{([^{}]*)\}""").replace(s) { m ->
+            val body = m.groupValues[1].trim()
+            if (body.length <= 2) "√$body" else "√($body)"
+        }
+    }
+
+    // Convert \vec{a}, \hat{a}, \bar{a}
+    s = Regex("""\\(?:vec|overrightarrow)\{([^{}]*)\}""").replace(s) { "${it.groupValues[1]}⃗" }
+    s = Regex("""\\(?:hat|widehat)\{([^{}]*)\}""").replace(s) { "${it.groupValues[1]}̂" }
+    s = Regex("""\\(?:bar|overline)\{([^{}]*)\}""").replace(s) { "${it.groupValues[1]}̄" }
+
+    // Map known symbol commands
+    LATEX_SYMBOLS.forEach { (cmd, sym) ->
+        if (cmd.length > 1 || !cmd[0].isLetter()) {
+            if (cmd.all { it.isLetter() }) {
+                s = Regex("\\\\${Regex.escape(cmd)}\\b").replace(s, sym)
+            } else if (cmd != "\\") {
+                s = s.replace("\\$cmd", sym)
+            }
+        }
+    }
+
+    // Superscripts ^{...} / ^x -> Unicode superscripts where possible
+    s = Regex("""\^\{([^{}]+)\}""").replace(s) { m ->
+        val inner = m.groupValues[1].trim()
+        val mapped = inner.map { SUPER_REV_MAP[it] }
+        if (mapped.all { it != null }) mapped.joinToString("") else "^$inner"
+    }
+    s = Regex("""\^([0-9a-zA-Z])""").replace(s) { m ->
+        SUPER_REV_MAP[m.groupValues[1][0]]?.toString() ?: m.value
+    }
+
+    // Subscripts _{...} / _x -> Unicode subscripts where possible
+    s = Regex("""_\{([^{}]+)\}""").replace(s) { m ->
+        val inner = m.groupValues[1].trim()
+        val mapped = inner.map { SUB_REV_MAP[it] }
+        if (mapped.all { it != null }) mapped.joinToString("") else inner
+    }
+    s = Regex("""_([0-9a-zA-Z])""").replace(s) { m ->
+        SUB_REV_MAP[m.groupValues[1][0]]?.toString() ?: m.groupValues[1]
+    }
+
+    // Strip any leftover unknown backslash commands and stray braces
+    s = Regex("""\\([a-zA-Z]+)""").replace(s) { it.groupValues[1] }
+    s = s.replace("\\", "").replace("{", "").replace("}", "")
+    return s.replace(Regex(" {2,}"), " ").trim()
+}
+
+// =====================================================================
 // Native Jetpack Compose Math Textbook Composables
 // (Zero SelectionContainer -> Copy-Paste Free in Education Vault!)
 // =====================================================================
@@ -851,9 +1021,11 @@ fun MathDisplayCard(
     modifier: Modifier = Modifier,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    textSize: TextUnit = 17.sp,
+    textSize: TextUnit = 18.sp,
 ) {
     val node = remember(expression) { parseMathExpression(expression) }
+    val marginColor = accentColor.copy(alpha = 0.45f)
+    val ruleColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
@@ -862,9 +1034,26 @@ fun MathDisplayCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawBehind {
+                    // Subtle notebook-copy feel: thin left margin line + faint horizontal guide rule
+                    val marginX = 12.dp.toPx()
+                    drawLine(
+                        color = marginColor,
+                        start = Offset(marginX, 8.dp.toPx()),
+                        end = Offset(marginX, size.height - 8.dp.toPx()),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = ruleColor,
+                        start = Offset(marginX + 6.dp.toPx(), size.height - 6.dp.toPx()),
+                        end = Offset(size.width - 12.dp.toPx(), size.height - 6.dp.toPx()),
+                        strokeWidth = 0.8.dp.toPx(),
+                    )
+                }
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center,
+                .padding(start = 24.dp, end = 18.dp, top = 16.dp, bottom = 16.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
             MathNodeView(
                 node = node,

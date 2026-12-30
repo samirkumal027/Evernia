@@ -80,6 +80,7 @@ import com.example.data.WeatherData
 import com.example.data.WorkspaceNote
 import com.example.data.WorkspaceTask
 import com.example.ui.components.FormattedMessageText
+import com.example.ui.components.latexToCleanNotebookText
 import com.example.ui.components.ToolPhotoAttachBar
 import com.example.ui.theme.EverniaSuccess
 import com.example.ui.viewmodel.EverniaViewModel
@@ -235,7 +236,7 @@ fun AiPromptStudioTool(viewModel: EverniaViewModel, preset: String) {
                         OutlinedButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText(presetMeta.first, s.text))
+                                cm.setPrimaryClip(ClipData.newPlainText(presetMeta.first, latexToCleanNotebookText(s.text)))
                                 copiedMsg = true
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("ai_prompt_copy_all"),
@@ -528,7 +529,10 @@ fun AiQuizTool(viewModel: EverniaViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${idx + 1}. ${q.question}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                            FormattedMessageText(
+                                text = "${idx + 1}. ${q.question}",
+                                textColor = MaterialTheme.colorScheme.onSurface,
+                            )
                             q.options.forEachIndexed { optIdx, opt ->
                                 val picked = answers[idx] == optIdx
                                 val reveal = answers.containsKey(idx) || quizSubmitted
@@ -541,7 +545,7 @@ fun AiQuizTool(viewModel: EverniaViewModel) {
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     Text(
-                                        text = "${if (isRight) "✓ " else if (isWrong) "✗ " else ""}$opt",
+                                        text = "${if (isRight) "✓ " else if (isWrong) "✗ " else ""}${latexToCleanNotebookText(opt)}",
                                         color = when {
                                             isRight -> EverniaSuccess
                                             isWrong -> MaterialTheme.colorScheme.error
@@ -552,7 +556,10 @@ fun AiQuizTool(viewModel: EverniaViewModel) {
                                 }
                             }
                             if ((answers.containsKey(idx) || quizSubmitted) && q.explanation.isNotBlank()) {
-                                Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                FormattedMessageText(
+                                    text = q.explanation,
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -721,10 +728,9 @@ fun AiFlashcardsTool(viewModel: EverniaViewModel) {
                                     }
                                 }
                                 Spacer(Modifier.height(20.dp))
-                                Text(
+                                FormattedMessageText(
                                     text = if (showBack) card.back else card.front,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textColor = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(20.dp))
                                 Text(
@@ -767,7 +773,10 @@ fun AiFlashcardsTool(viewModel: EverniaViewModel) {
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
-                                    Text(if (showBack) card.back else card.front, style = MaterialTheme.typography.bodyLarge)
+                                    FormattedMessageText(
+                                        text = if (showBack) card.back else card.front,
+                                        textColor = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                         }

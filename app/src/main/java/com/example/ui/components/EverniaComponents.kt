@@ -332,6 +332,7 @@ private fun splitProseAndDisplayMath(input: String): List<ProseBlock> {
             when {
                 trimmed.isEmpty() -> result.add(ProseBlock.Blank)
                 trimmed == "---" || trimmed == "***" || trimmed == "___" -> result.add(ProseBlock.Divider)
+                isStandaloneEquationLine(trimmed) -> result.add(ProseBlock.DisplayMath(trimmed))
                 else -> result.add(ProseBlock.TextLine(rawLine.trimEnd()))
             }
         }
@@ -360,14 +361,36 @@ private sealed interface InlineMathPart {
 
 private val INLINE_MATH_REGEX = Regex("""(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)|\\\((.+?)\\\)""")
 
-private fun hasInlineMath(line: String): Boolean = INLINE_MATH_REGEX.containsMatchIn(line)
+// Matches bare LaTeX fragments when Gemini omits $...$ delimiters (e.g., inside summaries or notes)
+private val BARE_LATEX_FRAGMENT_REGEX = Regex(
+    """(?:\\(?:d|t|c)?frac\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\sqrt(?:\[[^\]]+\])?\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\(?:vec|hat|bar|overline)\{[^{}]*\}|[A-Za-z0-9\)]+[\^_]\{[^{}]+\}|[A-Za-z0-9]\^[0-9a-zA-Z]|[A-Za-z0-9]_[0-9a-zA-Z]|√\([^)]+\)|√[A-Za-z0-9]+)"""
+)
+
+private fun hasInlineMath(line: String): Boolean =
+    INLINE_MATH_REGEX.containsMatchIn(line) ||
+        BARE_LATEX_FRAGMENT_REGEX.containsMatchIn(line) ||
+        containsRawLatexSyntax(line)
+
+private fun splitBareMathFromProse(text: String, out: MutableList<InlineMathPart>) {
+    var cursor = 0
+    BARE_LATEX_FRAGMENT_REGEX.findAll(text).forEach { m ->
+        if (m.range.first > cursor) {
+            out.add(InlineMathPart.Prose(sanitizeStrayLatexInProse(text.substring(cursor, m.range.first))))
+        }
+        out.add(InlineMathPart.Math(m.value.trim()))
+        cursor = m.range.last + 1
+    }
+    if (cursor < text.length) {
+        out.add(InlineMathPart.Prose(sanitizeStrayLatexInProse(text.substring(cursor))))
+    }
+}
 
 private fun splitInlineMath(line: String): List<InlineMathPart> {
     val parts = mutableListOf<InlineMathPart>()
     var cursor = 0
     INLINE_MATH_REGEX.findAll(line).forEach { m ->
         if (m.range.first > cursor) {
-            parts.add(InlineMathPart.Prose(line.substring(cursor, m.range.first)))
+            splitBareMathFromProse(line.substring(cursor, m.range.first), parts)
         }
         val latex = (m.groupValues[1].ifEmpty { m.groupValues[2] }).trim()
         if (latex.isNotEmpty()) {
@@ -376,7 +399,7 @@ private fun splitInlineMath(line: String): List<InlineMathPart> {
         cursor = m.range.last + 1
     }
     if (cursor < line.length) {
-        parts.add(InlineMathPart.Prose(line.substring(cursor)))
+        splitBareMathFromProse(line.substring(cursor), parts)
     }
     return parts
 }
@@ -392,8 +415,9 @@ private fun ProseTextWithInlineMath(
 ) {
     val clean = text.replace("$$", "")
     if (!hasInlineMath(clean)) {
+        val safeProse = sanitizeStrayLatexInProse(clean)
         Text(
-            text = parseInlineMarkdown(clean, textColor, primaryColor),
+            text = parseInlineMarkdown(safeProse, textColor, primaryColor),
             style = style,
             color = textColor,
             modifier = modifier,
@@ -431,7 +455,7 @@ private fun ProseTextWithInlineMath(
                         MathInlineView(
                             expression = part.latex,
                             color = primaryColor,
-                            fontSize = mathSize * 1.02f,
+                            fontSize = mathSize * 1.04f,
                         )
                     }
                 }

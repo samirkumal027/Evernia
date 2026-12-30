@@ -54,6 +54,18 @@ object EverniaCatalog {
             ToolInfo("password_gen", "Password Generator", "Cryptographically strong passwords.", "everyday_tools", "password_gen"),
             ToolInfo("random_gen", "Random Number", "Custom min-max random number draw.", "everyday_tools", "random_gen"),
             ToolInfo("qr_gen", "QR Code Studio", "Real scannable QR codes, PNG/SVG & verify.", "everyday_tools", "qr_gen"),
+            ToolInfo("breathing", "Breathing & Relax Timer", "Guided 4-7-8 calm and box breathing timer with cycle counter.", "everyday_tools", "breathing"),
+            ToolInfo("compass_level", "Compass & Bubble Level", "Real sensor compass heading and surface spirit level.", "everyday_tools", "compass_level"),
+            ToolInfo("decision_tools", "Decision Spinner, Coin & Dice", "Spin wheel, coin flip, and 1–2 dice roller.", "everyday_tools", "decision_tools"),
+            ToolInfo("electricity_bill", "Electricity Bill Estimator", "NEA-style domestic slab bill estimator (5A–60A).", "everyday_tools", "electricity_bill"),
+            ToolInfo("emergency_sos", "Emergency & SOS Numbers", "Quick dial Nepal police, ambulance, fire & helpline numbers.", "everyday_tools", "emergency_sos"),
+            ToolInfo("emi_sip_calc", "EMI, Loan & SIP Calculator", "Monthly loan EMI and SIP savings estimator with breakdown.", "everyday_tools", "emi_sip_calc"),
+            ToolInfo("flashlight", "Flashlight & SOS Light", "Torch control, Morse SOS blink, and bright white screen.", "everyday_tools", "flashlight"),
+            ToolInfo("fuel_calc", "Fuel & Trip Cost Calculator", "Distance, mileage, fuel price, round-trip & split cost.", "everyday_tools", "fuel_calc"),
+            ToolInfo("land_converter", "Nepali Land & Area Converter", "Ropani–Aana–Paisa–Daam, Bigha–Kattha–Dhur, Sq.ft & Acre.", "everyday_tools", "land_converter"),
+            ToolInfo("qr_scanner", "QR & Barcode Image Reader", "Scan QR codes and barcodes from gallery photos offline.", "everyday_tools", "qr_scanner"),
+            ToolInfo("tip_vat_calc", "Tip, Discount & VAT Calculator", "Discount %, VAT/tax %, tip % and bill split calculator.", "everyday_tools", "tip_vat_calc"),
+            ToolInfo("typing_test", "Typing Speed Test", "Practice English & Nepali typing with live WPM and accuracy.", "everyday_tools", "typing_test"),
         )),
         DepartmentInfo(3, "market", "Buy & Sell Market", "Market", "Search products with stock & photos across stores, or post items to buy/sell.", "shopping_bag", primaryGroup = true, tools = listOf(
             ToolInfo("marketplace_hub", "Buy & Sell / E-Commerce", "Search products, compare stores & post listings.", "market", "market"),
@@ -145,9 +157,13 @@ object EverniaCatalog {
         DepartmentInfo(19, "community", "Community", "Community", "Share posts, feedback, suggestions & discussions.", "forum", tools = listOf(
             ToolInfo("community_feed", "Community Discussions", "Share ideas, posts & feedback together.", "community", "community"),
         )),
-    )
+    ).map { dept ->
+        dept.copy(tools = dept.tools.sortedBy { it.name.lowercase(java.util.Locale.ROOT) })
+    }.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
 
-    val allTools: List<ToolInfo> = departments.flatMap { it.tools }
+    val allTools: List<ToolInfo> = departments
+        .flatMap { it.tools }
+        .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
 
     val triviaBank = listOf(
         TriviaItem("Which ancient pillar inscription in Nepal is famous from King Manadeva I?", listOf("Lumbini Pillar", "Changu Narayan Pillar", "Swayambhu Slab", "Janakpur Stele"), 1, "King Manadeva I erected the Changu Narayan pillar inscription in 464 CE during the Licchavi period."),

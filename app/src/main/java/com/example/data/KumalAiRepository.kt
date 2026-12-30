@@ -66,11 +66,11 @@ STRICT LANGUAGE MATCHING RULES (follow every single turn):
 - If the user writes in Romanized Nepali (Nepali written in English letters) or an English + Nepali mix -> reply naturally in matching Romanized Nepali (or clean English-Nepali mix), matching the user's tone and script.
 - Never randomly switch to Hindi or another unrequested language.
 Never pretend an action (like saving a file or modifying external accounts) succeeded if you only provided text guidance. Format clearly with headings, bullet points, and fenced code blocks when helpful.
-MATHEMATICAL FORMULAS:
-- When showing formulas, fractions, powers, roots, or equations, write clean standard LaTeX so the app renders them like a printed textbook/notebook (stacked fractions, proper powers, subscripts, and roots):
-  - Put major equations on their own line wrapped in $$...$$ (e.g., $${'$'}A = P\left(1 + \frac{R}{100}\right)^T$$).
-  - Put inline math variables/fractions wrapped in single $...$ (e.g., ${'$'}R_1, R_2$, $2\frac{1}{4}$).
-  - Always use \frac{numerator}{denominator} instead of slash-in-brackets. Never put formulas inside code blocks.
+MATHEMATICAL FORMULAS (STRICT NOTEBOOK PRESENTATION):
+- Users want math to look like a neat student copy written with a pen — NEVER like raw computer syntax.
+- For major formulas or step-by-step equations, put each equation on its own line wrapped in $$...$$ (e.g., $${'$'}A = P\left(1 + \frac{R}{100}\right)^T$$).
+- For inline math symbols/fractions inside sentences or summaries, always wrap them in single $...$ (e.g., ${'$'}R_1, R_2$, $2\frac{1}{4}$). NEVER print bare \frac, \sqrt, \pi, \div, \left, \right, {}, or [] outside $...$ delimiters.
+- Never put math formulas inside fenced code blocks (```).
 """
 
 class KumalAiRepository {

@@ -82,13 +82,20 @@ fun AllDepartmentsScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
+    var viewAllAZ by remember { mutableStateOf(false) }
 
     val featuredTools = remember {
         listOf("clock_alarm", "music_studio", "daily_newspaper", "ai_coder", "photo_solver", "formula_vault", "qr_gen", "currency", "translator")
             .mapNotNull { id -> EverniaCatalog.allTools.firstOrNull { it.id == id } }
     }
     val customTools = remember(prefs.customTools) {
-        prefs.customTools.map { it.toToolInfo() }
+        prefs.customTools.map { it.toToolInfo() }.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+    }
+    val groupedAllTools = remember(customTools) {
+        (EverniaCatalog.allTools + customTools)
+            .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+            .groupBy { it.name.trim().firstOrNull()?.uppercaseChar()?.let { ch -> if (ch in 'A'..'Z') ch else '#' } ?: '#' }
+            .toSortedMap()
     }
 
     LazyColumn(
@@ -195,64 +202,100 @@ fun AllDepartmentsScreen(
             }
         }
 
-        // Clean, unnumbered Department / Category Directory
+        // View Switcher: Categories (A–Z) vs All Tools (A–Z)
         item {
-            Text(
-                text = strings.allDepartments,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        items(EverniaCatalog.departments, key = { it.id }) { dept ->
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = everniaCardBorder(1.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .everniaBounceClick(pressedScale = 0.96f) { onSelectDepartment(dept) }
-                    .testTag("dept_row_${dept.id}"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            departmentIcon(dept.iconKey),
-                            contentDescription = dept.name,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = dept.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = dept.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (viewAllAZ) "All Tools (A–Z)" else strings.allDepartments,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !viewAllAZ,
+                        onClick = { viewAllAZ = false },
+                        label = { Text("Categories (A–Z)") },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("tools_filter_categories"),
                     )
+                    FilterChip(
+                        selected = viewAllAZ,
+                        onClick = { viewAllAZ = true },
+                        label = { Text("All Tools (A–Z)") },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("tools_filter_az"),
+                    )
+                }
+            }
+        }
+        if (viewAllAZ) {
+            groupedAllTools.forEach { (letter, toolsForLetter) ->
+                item(key = "az_header_$letter") {
+                    Text(
+                        text = letter.toString(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                    )
+                }
+                items(toolsForLetter, key = { "az_${it.id}" }) { tool ->
+                    ToolRowCard(
+                        tool = tool,
+                        onOpen = { onSelectTool(tool) },
+                        onDelete = if (tool.isCustom) ({ viewModel.deleteCustomTool(tool.id) }) else null,
+                    )
+                }
+            }
+        } else {
+            items(EverniaCatalog.departments, key = { it.id }) { dept ->
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = everniaCardBorder(1.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .everniaBounceClick(pressedScale = 0.96f) { onSelectDepartment(dept) }
+                        .testTag("dept_row_${dept.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                departmentIcon(dept.iconKey),
+                                contentDescription = dept.name,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = dept.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = dept.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -283,7 +326,7 @@ fun DepartmentDetailScreen(
 
     val combinedTools = remember(department.id, prefs.customTools) {
         val customForDept = prefs.customTools.filter { it.deptId == department.id }.map { it.toToolInfo() }
-        department.tools + customForDept
+        (department.tools + customForDept).sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
     }
 
     Column(
@@ -685,6 +728,18 @@ fun ToolRunnerScreen(
             }
             mode == "tts" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TextToSpeechTool() }
             mode == "wellness" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { WellnessGuideTool() }
+            mode == "breathing" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { BreathingTimerTool() }
+            mode == "compass_level" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { CompassLevelTool() }
+            mode == "decision_tools" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { DecisionToolsSuite() }
+            mode == "electricity_bill" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { ElectricityBillTool() }
+            mode == "emergency_sos" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { EmergencySosTool() }
+            mode == "emi_sip_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { EmiSipCalculatorTool() }
+            mode == "flashlight" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { FlashlightTool() }
+            mode == "fuel_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { FuelCostCalculatorTool() }
+            mode == "land_converter" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { LandConverterTool() }
+            mode == "qr_scanner" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { QrImageScannerTool() }
+            mode == "tip_vat_calc" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TipVatCalculatorTool() }
+            mode == "typing_test" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { TypingSpeedTestTool() }
             mode == "quiz" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiQuizTool(viewModel) }
             mode == "flashcards" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiFlashcardsTool(viewModel) }
             mode == "translator" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { AiTranslatorTool(viewModel) }

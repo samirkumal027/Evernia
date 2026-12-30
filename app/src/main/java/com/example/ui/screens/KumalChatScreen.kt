@@ -94,6 +94,7 @@ import com.example.data.UiState
 import com.example.ui.components.FormattedMessageText
 import com.example.ui.components.KumalChatLogoMark
 import com.example.ui.components.decodeScaledBitmapAsync
+import com.example.ui.components.latexToCleanNotebookText
 import com.example.ui.theme.everniaCardBorder
 import com.example.ui.viewmodel.EverniaViewModel
 import kotlinx.coroutines.delay
@@ -322,11 +323,11 @@ fun KumalChatScreen(
                     message = cleanDisplayMsg,
                     onCopy = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Kumal Chat", cleanDisplayMsg.text))
+                        cm.setPrimaryClip(ClipData.newPlainText("Kumal Chat", latexToCleanNotebookText(cleanDisplayMsg.text)))
                         chatStatusNote = "Copied reply to clipboard!"
                     },
                     onSpeak = {
-                        tts?.speak(cleanDisplayMsg.text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "kumal_tts")
+                        tts?.speak(latexToCleanNotebookText(cleanDisplayMsg.text).take(3500), TextToSpeech.QUEUE_FLUSH, null, "kumal_tts")
                     },
                     onRegenerate = { viewModel.regenerateLastChat() },
                 )
